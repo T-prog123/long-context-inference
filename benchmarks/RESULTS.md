@@ -21,18 +21,20 @@ All runs used a batch size of 1, served with `benchmarks/serve.sh`:
 The scores below are correct answers out of 20 for each needle length and out of 150 for GSM8K.
 Every model decoded greedily with thinking disabled.
 
-| Model | Needle 4K | 32K | 64K | 100K | GSM8K | GSM8K truncated | Suite time |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| bf16 * | 20 | 20 | 20 | 20 | 137 (91.33%) | 12 | 16.8 min |
-| cyankiwi-awq | 20 | 20 | 20 | 20 | 144 (96.00%) | 4 | 12.7 min |
-| intel-autoround | 20 | 20 | 20 | 20 | 144 (96.00%) | 3 | 12.6 min |
-| redhat-w4a16 | 20 | 20 | 20 | 20 | **145 (96.67%)** | 5 | 14.0 min |
-| axion-nvfp4 | 20 | 20 | 20 | 20 | 139 (92.67%) | 4 | 8.5 min |
+| Model | Needle 4K | 32K | 64K | 100K | GSM8K | vs BF16 | GSM8K truncated | Suite time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| bf16 | 20 | 20 | 20 | 20 | 146 (97.33%) | reference | 3 | 17.9 min |
+| cyankiwi-awq | 20 | 20 | 20 | 20 | 144 (96.00%) | -1.33 pts | 4 | 12.7 min |
+| intel-autoround | 20 | 20 | 20 | 20 | 144 (96.00%) | -1.33 pts | 3 | 12.6 min |
+| redhat-w4a16 | 20 | 20 | 20 | 20 | **145 (96.67%)** | **-0.67 pts** | 5 | 14.0 min |
+| axion-nvfp4 | 20 | 20 | 20 | 20 | 139 (92.67%) | -4.67 pts | 4 | 8.5 min |
 
-\* The BF16 run capped GSM8K answers at 512 tokens. The 4-bit runs allowed 2,048. Its
-GSM8K score is therefore not comparable, and the 4-bit scores are not better than BF16.
-Among the 4-bit models, NVFP4 is 3.3 to 4.0 points below the INT4 checkpoints. One
-GSM8K question is worth 0.67 points.
+GSM8K answers were capped at 2,048 tokens for every model. The needles show no loss at
+any length. On GSM8K, the INT4 checkpoints lose 1 or 2 questions out of 150, which is
+within noise, while NVFP4 loses 7. One GSM8K question is worth 0.67 points.
+
+The earlier BF16 reference run capped GSM8K at 512 tokens and scored 137/150, with 12
+answers truncated. That run is superseded here.
 
 ## Speed
 
@@ -44,6 +46,7 @@ Decode throughput (tok/s):
 
 | Model | 4K | 32K | 64K | 100K |
 |---|---:|---:|---:|---:|
+| bf16 | 91.3 | 86.1 | 81.2 | 76.8 |
 | cyankiwi-awq | 196.4 | 173.8 | 154.8 | 139.5 |
 | intel-autoround | **207.0** | **182.0** | **161.4** | **144.8** |
 | redhat-w4a16 | 160.0 | 144.3 | 131.3 | 120.1 |
@@ -53,6 +56,7 @@ Time to first token (s), cold / cached:
 
 | Model | 4K | 32K | 64K | 100K |
 |---|---:|---:|---:|---:|
+| bf16 | 0.35 / 0.06 | 3.06 / 0.08 | 6.97 / 0.11 | 12.07 / 0.12 |
 | cyankiwi-awq | 0.34 / 0.06 | 3.02 / 0.08 | 6.89 / 0.10 | 11.92 / 0.13 |
 | intel-autoround | 0.34 / 0.07 | 3.01 / 0.08 | 6.87 / 0.10 | 11.91 / 0.10 |
 | redhat-w4a16 | 0.35 / 0.07 | 3.07 / 0.13 | 6.95 / 0.11 | 12.06 / 0.13 |
@@ -62,12 +66,13 @@ Inter-token latency p50 / p95 (ms), end-to-end time for 32K in and 300 out, and 
 
 | Model | ITL 4K | ITL 100K | E2E 32K+300 | Tokens/J at 4K / 100K |
 |---|---:|---:|---:|---:|
+| bf16 | 10.96 / 11.25 | 13.03 / 13.37 | 6.54 s | 0.28 / 0.24 |
 | cyankiwi-awq | 5.09 / 5.38 | 7.17 / 7.43 | 4.73 s | 0.57 / 0.42 |
 | intel-autoround | 4.83 / 5.13 | 6.91 / 7.16 | 4.65 s | 0.61 / 0.42 |
 | redhat-w4a16 | 6.25 / 6.59 | 8.33 / 8.65 | 5.13 s | 0.49 / 0.36 |
 | axion-nvfp4 | 4.84 / 5.20 | 6.93 / 7.22 | **2.82 s** | **0.64 / 0.45** |
 
-Decode runs at 89% to 98% of the memory-bandwidth ceiling, which is 1,792 GB/s. That
+Decode runs at 88% to 98% of the memory-bandwidth ceiling, which is 1,792 GB/s. That
 ceiling assumes every token reads all weights once plus the KV cache. It slightly
 overstates utilisation, because the weights include the vision encoder, which decode
 never reads.
@@ -79,6 +84,7 @@ Peak GPU memory equals the reservation made at startup. It did not grow during t
 
 | Model | Weights | KV cache (102,400 tok) | Recurrent state | CUDA graphs | Other overhead | **Peak** |
 |---|---:|---:|---:|---:|---:|---:|
+| bf16 | 17.62 | 3.12 | 0.43 | 0.85 | 4.46 | **26.48** |
 | cyankiwi-awq | 8.43 | 3.12 | 0.43 | 1.03 | 3.76 | **16.77** |
 | intel-autoround | 8.11 | 3.12 | 0.43 | 1.01 | 3.75 | **16.41** |
 | redhat-w4a16 | 10.36 | 3.12 | 0.43 | 0.86 | 3.85 | **18.62** |
@@ -89,8 +95,8 @@ buffers and the PyTorch allocator cache, and it has not been broken down further
 configuration fits within 16 GB yet. By default, SGLang reserved 66 recurrent-state slots
 (3.2 GB) for this model, where 8 slots (0.43 GB) are enough for a batch size of 1.
 
+The 4-bit checkpoints decode 1.6x to 2.3x faster than BF16 and use 7.9 to 10.1 GB less memory.
+
 ## Not yet measured
 
-- BF16 speed and memory under these settings, and BF16 GSM8K with the 2,048-token cap.
-  Run `runs/eval_model.sh bf16 full`.
 - The constrained configuration: a 16 GB budget and a 150 W limit.
