@@ -1,0 +1,271 @@
+PROJECT: EFFICIENT LONG-CONTEXT LLM INFERENCE
+
+1. OBJECTIVE
+============
+
+Build a high-performance, memory-efficient inference stack for
+running a dense LLM on resource-constrained consumer hardware.
+
+The objective is to support at least 100K tokens of context within
+a 16 GB memory budget while:
+
+- Maximizing single-stream decoding throughput.
+- Minimizing time to first token and end-to-end latency.
+- Minimizing memory consumption and energy consumption.
+- Preserving model quality relative to a full-precision reference.
+- Limiting performance degradation as context length increases.
+
+The focus is on inference systems engineering, hardware utilization,
+memory management and custom GPU kernels.
+
+
+2. EXPERIMENTAL SETUP
+=====================
+
+Model:
+- Qwen3.5-9B.
+- Dense architecture with hybrid attention.
+- The same underlying model must be used across all experiments.
+
+Runtime:
+- SGLang, extended with custom optimizations where appropriate.
+
+Hardware:
+- Single NVIDIA GPU.
+- Unrestricted hardware configuration for general benchmarking.
+- Constrained configuration with a 16 GB inference memory budget
+  and approximately 150 W GPU power limit, where supported.
+- The memory budget includes weights, KV cache, recurrent states,
+  activations and runtime overhead.
+
+Workload:
+- Single user, single concurrent request, batch size 1.
+- No distributed inference or multi-user serving requirements.
+- Long input context followed by a relatively short question.
+- Input lengths: 4K, 32K, 64K and 100K tokens.
+- Output lengths: 200 to 500 tokens.
+- Both cold and cached-prefix scenarios.
+
+References:
+- Efficiency baseline: unmodified SGLang with standard settings.
+- Quality baseline: BF16 model.
+- Optimized stock runtime: existing optimizations without custom
+  implementation changes.
+- Final stack: existing optimizations plus original contributions.
+
+
+3. THEORETICAL HARDWARE AND MEMORY ANALYSIS
+===========================================
+
+Establish the theoretical performance and memory limits before
+implementing custom optimizations.
+
+Memory analysis:
+- Model weight footprint at different numerical precisions.
+- KV cache memory consumption per token.
+- Impact of hybrid attention and recurrent states.
+- Runtime overhead and temporary allocations.
+- Maximum supported context length under the memory constraint.
+
+Performance analysis:
+- Theoretical memory bandwidth.
+- Theoretical computational throughput.
+- Bytes transferred per generated token.
+- Arithmetic intensity of relevant operations.
+- Theoretical decoding throughput.
+- Theoretical prefill latency.
+
+Compare measured performance against theoretical ceilings.
+Identify whether individual operations are memory-bound,
+compute-bound or limited by other overheads.
+
+
+4. MEMORY OPTIMIZATION
+=======================
+
+Support 100K tokens of context within the specified memory budget.
+
+Potential approaches include:
+- Weight quantization and mixed precision.
+- KV cache quantization (FP8, INT4, etc.).
+- Efficient KV cache layouts and memory allocation.
+- Paged KV cache.
+- KV cache compression and eviction.
+- CPU memory offloading.
+- Prefix caching and reuse.
+- Efficient management of recurrent attention states.
+
+Evaluate the trade-offs between memory consumption, computational
+overhead, decoding throughput and model quality.
+
+Account explicitly for quantization metadata, temporary buffers
+and additional memory transfers.
+
+
+5. PERFORMANCE OPTIMIZATION
+============================
+
+Investigate existing system-level optimizations, including:
+
+- Weight and KV cache quantization.
+- Speculative decoding and multi-token prediction (MTP).
+- CUDA graphs.
+- Chunked prefill.
+- Prefix caching.
+- Memory layout optimization.
+- Kernel fusion.
+
+Apply optimizations incrementally and measure their individual
+contributions.
+
+Do not assume that an optimization improves performance.
+Validate its impact experimentally.
+
+The objective is not simply to combine existing runtime flags,
+but to understand the remaining performance bottlenecks and
+address them through original engineering work.
+
+
+6. CUSTOM GPU KERNEL DEVELOPMENT
+=================================
+
+Profile the inference pipeline and identify critical operations.
+
+Implement at least one custom CUDA or Triton kernel addressing
+a meaningful performance bottleneck.
+
+Potential candidates:
+- Decode attention operating directly on compressed KV caches.
+- Fused low-bit dequantization and GEMV.
+- Memory-efficient long-context attention.
+- Hybrid attention and recurrent state operations.
+- Prefill attention optimization.
+- Kernel fusion reducing intermediate memory transfers.
+
+Kernel selection should be motivated by profiling results,
+theoretical analysis and expected end-to-end impact.
+
+Evaluate custom kernels at two levels:
+- Isolated kernel benchmarks against existing implementations.
+- End-to-end inference benchmarks within SGLang.
+
+Distinguish improvements originating from existing runtime
+features from improvements originating from custom implementations.
+
+
+7. EFFICIENCY BENCHMARKS
+========================
+
+Use identical hardware, model, input requests and generation
+settings when comparing configurations.
+
+Report the following metrics:
+
+DECODE THROUGHPUT
+- Generated tokens per second.
+- Single stream, 500 generated tokens.
+- Median of five runs.
+- Context lengths: 4K, 32K, 64K and 100K.
+
+TIME TO FIRST TOKEN (TTFT)
+- Context lengths: 4K, 32K and 100K.
+- Cold requests and requests with cached prefixes.
+
+INTER-TOKEN LATENCY (ITL)
+- p50 and p95.
+- Context lengths: 4K and 100K.
+
+END-TO-END LATENCY
+- 32K input tokens and 300 output tokens.
+
+HARDWARE UTILIZATION
+- Measured decoding throughput as a percentage of the
+  theoretical memory-bandwidth ceiling.
+
+MEMORY CONSUMPTION
+- Peak memory consumption at 100K context.
+- Breakdown of weights, KV cache, recurrent states and overhead.
+- Maximum supported context length within 16 GB.
+- Host memory consumption if offloading is used.
+
+ENERGY EFFICIENCY
+- Tokens generated per joule, or decoding throughput under
+  the specified GPU power constraint.
+
+Report both the final comparison and intermediate optimization
+results through incremental ablation experiments.
+
+Report unsupported configurations and out-of-memory failures
+explicitly rather than omitting them.
+
+
+8. MODEL QUALITY EVALUATION
+============================
+
+Treat model quality preservation as a constraint on inference
+optimization rather than an independent optimization objective.
+
+Compare all relevant optimized configurations against the
+same underlying model in BF16 precision.
+
+Long-context retrieval:
+- Needle-in-a-haystack or RULER-style evaluation.
+- Evaluate at 32K and 100K context.
+- Report absolute accuracy and degradation relative to BF16.
+
+Tool calling:
+- At least 100 evaluation items.
+- Use an established benchmark such as BFCL.
+- Report overall tool-calling accuracy.
+- Report invalid tool name rate.
+- Report malformed argument rate.
+
+Use consistent prompts, generation settings and evaluation
+procedures across configurations.
+
+Quantify quality degradation introduced by weight quantization,
+KV cache quantization and other approximate optimizations.
+
+The selected evaluations measure specific model capabilities
+and should not be interpreted as comprehensive assessments
+of general model quality.
+
+
+9. PORTABILITY
+===============
+
+Investigate how the proposed optimizations could generalize to
+non-NVIDIA consumer hardware:
+
+- Apple Silicon: Metal and MLX.
+- Intel and AMD integrated GPUs: Vulkan and OpenVINO.
+
+Discuss:
+- Unified versus discrete memory architectures.
+- Memory bandwidth and computational limitations.
+- Low-precision arithmetic support.
+- Portability of custom kernels and memory layouts.
+- Fundamental limitations of a 16 GB hardware budget.
+
+
+10. OPTIONAL EXTENSIONS
+========================
+
+- Context lengths beyond 100K, potentially reaching 256K.
+- Larger mixture-of-experts models using expert offloading.
+- Implementation of custom kernels on additional GPU backends.
+
+
+11. ENGINEERING PRINCIPLES
+===========================
+
+- Measure before optimizing.
+- Optimize based on identified bottlenecks.
+- Prioritize end-to-end improvements over isolated kernel gains.
+- Preserve model quality and numerical correctness.
+- Keep experiments reproducible.
+- Document hardware, software versions and configurations.
+- Use commercially compatible open-source dependencies.
+- Report failed experiments and practical limitations.
+- Prefer a small number of substantial, well-understood
+  optimizations over a large collection of superficial changes.

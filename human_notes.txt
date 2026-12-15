@@ -1,1 +1,81 @@
 The core issue is we need a model that will work well on up to 100k tokens with only 16GB of memory available.
+
+
+Roadmap:
+
+1. Model and runtime selection
+   Select Qwen3.5-9B and SGLang.
+
+2. Theoretical analysis
+   Calculate memory requirements, bandwidth and compute ceilings.
+   Establish feasibility within the 16 GB memory budget.
+
+3. Evaluation framework
+   Implement reproducible inference efficiency and model quality
+   benchmarks.
+
+4. Baseline
+   Establish stock SGLang efficiency and BF16 reference quality.
+
+5. Existing optimizations
+   Apply weight quantization, KV quantization, speculative decoding,
+   CUDA graphs, etc.
+   Measure individual efficiency gains and quality degradation.
+
+6. Profiling
+   Identify remaining bottlenecks in the optimized inference stack.
+
+7. Original contribution
+   Design, implement and benchmark custom GPU kernels addressing
+   identified bottlenecks.
+
+8. Final evaluation
+   Compare baseline versus final stack.
+   Verify memory constraints and quality preservation.
+
+9. Documentation
+   Explain results, engineering decisions, trade-offs,
+   limitations and portability.
+
+
+
+STEP 3: Evaluation Framework
+
+
+1. HARDWARE
+
+                         RTX 5090       RTX 5070 Ti
+VRAM                     32 GB          16 GB
+Memory bandwidth         1,792 GB/s     896 GB/s
+BF16 compute             209.5 TFLOPS   87.9 TFLOPS
+
+
+2. MEMORY REQUIREMENTS (Qwen3.5-9B)
+
+                         BF16       INT8/FP8    INT4
+Weights                  17.91 GB   8.95 GB     4.48 GB
+KV cache at 100K         3.28 GB    1.64 GB     0.82 GB
+
+Fixed recurrent state: ~52 MB.
+INT8 weights + BF16 KV: 12.23 GB.
+INT4 weights + BF16 KV:  7.76 GB.
+
+Excludes runtime overhead and quantization metadata.
+
+
+3. THEORETICAL SPEED LIMITS
+
+                                    RTX 5090     RTX 5070 Ti
+
+Prefill (100K input, BF16 compute)
+  Throughput                        10,230 t/s   4,292 t/s
+  Latency                           9.8 s        23.3 s
+
+Decode (100K context, BF16 KV)
+  Throughput                        244 t/s      122 t/s
+  Latency (500 tokens)              2.05 s       4.10 s
+
+Decode (100K context, FP8 KV)
+  Throughput                        314 t/s      157 t/s
+  Latency (500 tokens)              1.59 s       3.18 s
+
