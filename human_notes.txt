@@ -187,3 +187,5 @@ cyankiwi AWQ       8.43    3.12      0.43        1.03         3.76   16.77
 Intel AutoRound    8.11    3.12      0.43        1.01         3.75   16.41
 RedHat w4a16      10.36    3.12      0.43        0.86         3.85   18.62
 AxionML NVFP4      8.37    3.12      0.43        1.15         3.83   16.89
+
+Conclusion: we are moving forward with AutoRound

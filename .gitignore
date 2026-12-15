@@ -6,3 +6,6 @@
 /benchmarks/data/
 /benchmarks/results/
 __pycache__/
+
+# Profiler traces (large)
+/profiling/traces/
