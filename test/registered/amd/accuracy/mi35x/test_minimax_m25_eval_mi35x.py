@@ -1,0 +1,64 @@
+"""MI35x MiniMax-M2.5 GSM8K Completion Evaluation Test (8-GPU)
+
+Tests MiniMax-M2.5 with TP=8 + EP=8 configuration using few-shot completion
+benchmark on MI35x.
+
+Registry: nightly-test-8-gpu-amd-mi35x-minimax-m25 suite
+"""
+
+import os
+import unittest
+
+from sglang.test.amd.gsm8k import ModelConfig, check_gsm8k_models
+from sglang.test.ci.ci_register import register_amd_ci
+from sglang.test.test_utils import DEFAULT_URL_FOR_TEST
+
+register_amd_ci(
+    est_time=5400,
+    suite="nightly-test-8-gpu-amd-mi35x-minimax-m25",
+    nightly=True,
+    disabled="Older model generation; AMD nightly keeps the latest two per family",
+)
+
+
+MI35X_MINIMAX_M25_MODELS = [
+    ModelConfig(
+        model_path="MiniMaxAI/MiniMax-M2.5",
+        tp_size=8,
+        accuracy_threshold=0.93,
+        timeout=5400,
+        variant="TP8+EP8",
+        other_args=[
+            "--ep-size",
+            "8",
+            "--trust-remote-code",
+            "--attention-backend",
+            "aiter",
+            "--mem-fraction-static",
+            "0.85",
+            "--model-loader-extra-config",
+            '{"enable_multithread_load": true}',
+            "--watchdog-timeout",
+            "1200",
+        ],
+        env_vars={"SGLANG_USE_AITER": "1"},
+    ),
+]
+
+
+class TestMiniMaxM25EvalMI35x(unittest.TestCase):
+    """MiniMax-M2.5 GSM8K Completion Evaluation Test for AMD MI35x."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.models = MI35X_MINIMAX_M25_MODELS
+        cls.base_url = DEFAULT_URL_FOR_TEST
+        cls.num_questions = int(os.environ.get("GSM8K_NUM_QUESTIONS", "200"))
+
+    def test_minimax_m25_accuracy(self):
+        """Test MiniMax-M2.5 with GSM8K completion benchmark."""
+        check_gsm8k_models(self, "MiniMax-M2.5 Models (MI35x)", plain_status=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
