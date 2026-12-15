@@ -150,3 +150,40 @@ cyankiwi AWQ-4bit       9.1 GB  ~15 GB    -1 easy, -4 to -12 hard (est.)        
 
 We decide to focus on "RedHatAI w4a16", "Intel AutoRound" ,
 "AxionML NVFP4", "cyankiwi AWQ"
+
+
+./runs/eval_model.sh cyankiwi-awq smoke.
+ Then repeat with intel-autoround, redhat-w4a16 and axion-nvfp4
+
+QUALITY (correct answers; needles /20, GSM8K /150)
+
+Model             4K    32K   64K   100K   GSM8K          vs BF16
+-------------------------------------------------------------------
+BF16              20    20    20    20     146 (97.33%)   ref
+cyankiwi AWQ      20    20    20    20     144 (96.00%)   -1.33
+Intel AutoRound   20    20    20    20     144 (96.00%)   -1.33
+RedHat w4a16      20    20    20    20     145 (96.67%)   -0.67
+AxionML NVFP4     20    20    20    20     139 (92.67%)   -4.67
+
+
+SPEED (median of 5 runs)
+
+                  Decode (tok/s)                TTFT 100K (s)     E2E 32K+300
+Model             4K     32K    64K    100K     cold    cached    (s)
+-----------------------------------------------------------------------------
+BF16              91.3   86.1   81.2   76.8     12.07   0.12      6.54
+cyankiwi AWQ      196.4  173.8  154.8  139.5    11.92   0.13      4.73
+Intel AutoRound   207.0  182.0  161.4  144.8    11.91   0.10      4.65
+RedHat w4a16      160.0  144.3  131.3  120.1    12.06   0.13      5.13
+AxionML NVFP4     206.2  181.5  161.0  144.4     6.27   0.10      2.82
+
+
+MEMORY (GB; KV cache sized for 102,400 tokens)
+
+Model             Weights  KV cache  Rec. state  CUDA graphs  Other  Peak
+--------------------------------------------------------------------------
+BF16              17.62    3.12      0.43        0.85         4.46   26.48
+cyankiwi AWQ       8.43    3.12      0.43        1.03         3.76   16.77
+Intel AutoRound    8.11    3.12      0.43        1.01         3.75   16.41
+RedHat w4a16      10.36    3.12      0.43        0.86         3.85   18.62
+AxionML NVFP4      8.37    3.12      0.43        1.15         3.83   16.89
