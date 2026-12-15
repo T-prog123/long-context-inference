@@ -41,6 +41,8 @@ Hardware:
 Workload:
 - Single user, single concurrent request, batch size 1.
 - No distributed inference or multi-user serving requirements.
+
+Efficiency workload (section 7):
 - Long input context followed by a relatively short question.
 - Input lengths: 4K, 32K, 64K and 100K tokens.
 - Output lengths: 200 to 500 tokens.
@@ -202,33 +204,40 @@ explicitly rather than omitting them.
 8. MODEL QUALITY EVALUATION
 ============================
 
-Treat model quality preservation as a constraint on inference
-optimization rather than an independent optimization objective.
+MINIMAL CORRECTNESS BENCHMARK (MCB)
 
-Compare all relevant optimized configurations against the
-same underlying model in BF16 precision.
+Use sgl-eval to establish a Qwen3.5-9B BF16 reference on stock
+SGLang. Repeat the same tests after each optimization to check
+long-context retrieval and mathematical reasoning.
 
-Long-context retrieval:
-- Needle-in-a-haystack or RULER-style evaluation.
-- Evaluate at 32K and 100K context.
-- Report absolute accuracy and degradation relative to BF16.
+Benchmark                         Input tokens    Samples
+RULER2 single needle (4K)                4,096         20
+RULER2 single needle (32K)              32,768         20
+RULER2 single needle (64K)              65,536         20
+RULER2 single needle (100K)            100,000         20
+GSM8K                              Native length      150
+Total                                                 230
 
-Tool calling:
-- At least 100 evaluation items.
-- Use an established benchmark such as BFCL.
-- Report overall tool-calling accuracy.
-- Report invalid tool name rate.
-- Report malformed argument rate.
+Target about 30 minutes for the combined run on a warm RTX 5090
+with the datasets prepared. Record the actual elapsed time for
+each row and the total. Verify the estimate on the first BF16 run.
 
-Use consistent prompts, generation settings and evaluation
-procedures across configurations.
-
-Quantify quality degradation introduced by weight quantization,
-KV cache quantization and other approximate optimizations.
-
-The selected evaluations measure specific model capabilities
-and should not be interpreted as comprehensive assessments
-of general model quality.
+- Run only the mk_niah_basic subtask of ruler2. Set the target
+  length with --ruler2-seq-len and use --ruler2-dataset-size 20.
+  Use Qwen's tokenizer and leave room in the server context
+  window for the chat template and response.
+- Run gsm8k with --num-examples 150 using its native prompts.
+- Use one request at a time, one answer per example, greedy
+  decoding and enable_thinking=false. Allow natural stopping.
+- Reuse the same examples, prompts, generation settings and
+  grading procedures across configurations. Record the model,
+  tokenizer, SGLang and sgl-eval revisions.
+- Save individual predictions and expected answers. For each
+  row, report correct answers, total examples and accuracy (%).
+  Report failures and incomplete runs explicitly.
+- Compare each optimized result to BF16 in percentage points.
+  Interpret small changes cautiously. One missed retrieval
+  changes the score at that length by five percentage points.
 
 
 9. PORTABILITY
