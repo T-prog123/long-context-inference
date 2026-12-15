@@ -1,0 +1,171 @@
+Qwen3.5-9B | Handoff for the next agent
+======================================
+
+Start in /workspace/long-context-inference. Read guidelines.txt for the
+experiment design and human_notes.txt for working notes. The completed
+reference run used BF16 on a single RTX 5090. The longer-term goal is
+100K context within a 16 GB inference budget while preserving quality.
+
+PART 1 — INSTALLATION AND OPERATION
+===================================
+
+Returning to this SSH host
+--------------------------
+The environments and checkpoint already exist here. Check them before
+rebuilding or starting another server. In Codex on this host, GPU commands
+need sandbox_permissions="require_escalated".
+
+    cd /workspace/long-context-inference
+    export HF_HOME=/workspace/.hf_home
+    nvidia-smi
+    supervisorctl status lci-qwen-bf16
+    .venv-eval/bin/python benchmarks/mcb.py check
+
+If the service is running, check readiness with the health command below.
+If it is stopped and you need inference, use the start command in step 4.
+The evaluation client and the inference server use separate environments.
+The older .venv-ruler and .venv-bfcl environments are unused by this suite.
+
+Fresh setup
+-----------
+1. Host prerequisites
+
+Use Linux, Python 3.12 with development headers, uv, Git, curl, a C/C++
+build toolchain, CMake, pkg-config, OpenSSL development headers, and an
+NVIDIA driver plus CUDA toolkit with nvcc. The reference host had Python
+3.12.3, GCC 13, CUDA toolkit 13.3 and driver 610.57.04. The GPU PyTorch
+wheel uses CUDA 13.4. The host supplies the driver on this SSH instance.
+
+Install Rust and Cargo if missing. The build used stable Rust 1.100.1.
+
+    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    source "$HOME/.cargo/env"
+    cargo --version
+    rustc --version
+    nvcc --version
+
+2. Evaluation environment and checkpoint
+
+Run commands in Bash from the repository root. Create each environment
+only if missing. Choose a writable HF_HOME and keep it consistent across
+preparation, serving and evaluation. The full checkpoint is about 19.3 GB.
+
+    export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
+    REV=c202236235762e1c871ad0ccb60c8ee5ba337b9a
+    uv venv --python 3.12 .venv-eval
+    uv pip install --python .venv-eval/bin/python -r benchmarks/requirements.txt
+    .venv-eval/bin/hf download Qwen/Qwen3.5-9B --revision "$REV"
+    .venv-eval/bin/hf cache verify Qwen/Qwen3.5-9B --revision "$REV" --fail-on-missing-files
+    .venv-eval/bin/python benchmarks/mcb.py prepare
+    .venv-eval/bin/python benchmarks/mcb.py check
+    .venv-eval/bin/python benchmarks/test_mcb.py
+
+The initial preparation needs network access for uncached assets. The tests
+use simulated HTTP replies and real graders. They do not measure accuracy.
+
+3. GPU environment and editable SGLang source build
+
+Use this repository's sglang/python checkout. The build compiles four Rust
+extensions and installs the kernel packages specified by the checkout.
+The .pth file prevents the outer sglang/ directory from masking the package.
+
+    source "$HOME/.cargo/env"
+    export CUDA_HOME=/usr/local/cuda
+    export PATH="$CUDA_HOME/bin:$PATH"
+    uv venv --python 3.12 .venv-sglang
+    source .venv-sglang/bin/activate
+    uv pip install --index https://download.pytorch.org/whl/cu134 torch==2.15.0
+    uv pip install 'setuptools-rust>=1.11' 'setuptools-scm>=8.0' wheel ninja
+    CARGO_BUILD_JOBS=6 CARGO_TARGET_DIR="$PWD/.venv-sglang/cargo-target" \
+      uv pip install --prerelease=allow --no-build-isolation -e ./sglang/python
+    printf '%s\n' "$PWD/sglang/python" > .venv-sglang/lib/python3.12/site-packages/lci-source.pth
+    uv pip check
+    python -c 'import sglang, torch; print(sglang.__file__, torch.__version__, torch.cuda.is_bf16_supported())'
+
+Expect a path under sglang/python/sglang, torch 2.15.0+cu134 and True.
+If large downloads time out, retry with UV_HTTP_TIMEOUT=600.
+
+4. Serve and evaluate
+
+This instance has /etc/supervisor/conf.d/lci-qwen-bf16.conf. Start the
+service only when stopped. Automatic startup and restarts are disabled.
+
+    supervisorctl start lci-qwen-bf16
+    tail -n 25 /var/log/lci-qwen-bf16.log
+
+On other hosts, run benchmarks/serve_bf16.sh in the foreground instead.
+Use a second shell for the client. Initial CUDA compilation takes time.
+Wait for HTTP 200 and verify the model before starting the timed run.
+
+    curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:30000/health
+    curl -fsS http://127.0.0.1:30000/v1/models
+    .venv-eval/bin/python benchmarks/mcb.py run
+
+The server stays on loopback. When you need to release GPU memory on this
+instance, use supervisorctl stop lci-qwen-bf16. This leaves the rented
+instance running.
+
+
+PART 2 — IMPLEMENTATION AND MEASURED RESULTS
+============================================
+
+What changed
+------------
+- benchmarks/serve_bf16.sh launches the pinned checkpoint in BF16 with
+  one active request and a 102,400-token window. The initial automatic
+  allocation left only 76,970 KV slots. Setting --mem-fraction-static 0.80
+  gave 118,624 BF16 slots. Check actual KV capacity in the startup log.
+- benchmarks/mcb.py runs the Minimal Correctness Benchmark (MCB) through
+  sgl-eval 0.1.3. It prepares inputs, checks benchmarks/checksums.json,
+  checks the endpoint, runs five rows and writes results. The model
+  server handles inference. No SGLang source changes were needed.
+- benchmarks/requirements.txt pins the client dependencies. The runner
+  uses internal sgl-eval loaders. Recheck them when upgrading.
+- benchmarks/test_mcb.py checks grading and reporting, short context
+  rejection and incomplete runs. All three offline tests passed.
+- .gitignore excludes .venv directories, __pycache__, benchmarks/data/
+  and benchmarks/results/. Preserve raw runs separately before recycling
+  this instance. A fresh clone needs the prepare step.
+
+BF16 reference run, 2026-12-15
+-------------------------------
+The local build reported 0.0.0.dev0 because it lacked upstream release
+tags. Identify the source by its Git tree with git rev-parse HEAD:sglang.
+Reference sglang tree    fc793a54fd70cb64c2e5944b51c6b674a128727c
+Reference model         Qwen/Qwen3.5-9B at the revision in step 2
+Hardware                RTX 5090, 32 GB, 450 W power limit
+
+Each question received one greedy answer with thinking disabled. RULER2
+mk_niah_basic used seed 42 and Qwen's tokenizer. GSM8K used the first
+150 test questions in upstream order. Scores use the native graders.
+
+Benchmark              Correct    Accuracy    Truncated    Seconds
+Single needle   4K       20/20     100.00%         0         13.97
+Single needle  32K       20/20     100.00%         0         66.24
+Single needle  64K       20/20     100.00%         0        145.54
+Single needle 100K       20/20     100.00%         0        249.47
+GSM8K                  137/150      91.33%        12        534.60
+
+All 230 requests completed in 1,009.83 seconds (16 min 50 s) on a warm
+server. This meets the 30-minute target. Setup and startup are excluded.
+The 16 GB and 150 W constrained configuration remains untested.
+
+Local reference directory
+    benchmarks/results/20261215T164427.200654Z/
+
+Read summary.md for the table and summary.json for configuration and input
+hashes. Each row has metrics.json and output-rs0.jsonl with predictions,
+expected answers, finish reasons and scores.
+
+Interpretation and next experiment
+----------------------------------
+The runner imposed 128 new tokens for retrieval and 512 for GSM8K. Of 13
+GSM8K misses, 12 hit the cap and one stopped naturally. A longer budget may
+change the result. A 2,048-token rerun was proposed but has not been run.
+To try it, change MATH_LIMIT in benchmarks/mcb.py and the matching limit
+assertion in benchmarks/test_mcb.py, then establish a new BF16 reference.
+The run command evaluates the full suite. Keep the original result intact.
+
+Compare configurations using identical input hashes and generation settings.
+Report changes in percentage points per row. One retrieval miss shifts that
+row by five points. The suite measures a narrow set of capabilities.

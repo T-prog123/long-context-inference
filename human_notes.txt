@@ -97,3 +97,41 @@ GPQA               198 × 8     1–4 hours
 
 For time efficency, we opt for single needle with 20 samples 
 and GSM8K with 150 samples.
+
+
+
+5. Exisiting Implementations
+
+THIRD-PARTY QUANTIZED QWEN3.5-9B MODELS
+
+RedHatAI/Qwen3.5-9B-FP8-dynamic
+- Format: FP8 (compressed-tensors)
+- Publisher: Red Hat
+
+RedHatAI/Qwen3.5-9B-quantized.w4a16
+- Format: INT4 weights (compressed-tensors)
+- Publisher: Red Hat
+
+Intel/Qwen3.5-9B-int4-AutoRound
+- Format: INT4 (AutoRound)
+- Publisher: Intel
+
+AxionML/Qwen3.5-9B-NVFP4
+- Format: NVFP4 (NVIDIA ModelOpt)
+- Publisher: AxionML
+
+QuantTrio/Qwen3.5-9B-AWQ
+cyankiwi/Qwen3.5-9B-AWQ-4bit
+- Format: AWQ 4-bit
+- Publisher: Individuals / small groups
+
+
+Checkpoint             Disk     VRAM*     Quality loss vs BF16 (pts)              SM120 effort
+------------------------------------------------------------------------------------------------
+BF16 baseline          19.3 GB  ~25 GB    None                                    None
+RedHatAI FP8-dynamic   14.0 GB  ~19-20 GB ≤1.4 across benchmarks (measured)       Low
+RedHatAI w4a16         11.4 GB  ~17 GB    -1 easy, -4.3 GPQA, -16.6 AIME (meas.)   Low
+Intel int4-AutoRound    9.0 GB  ~15 GB    -1 easy, -5 to -15 hard (est.)           Low-medium
+AxionML NVFP4           9.4 GB  ~15 GB    -2 to -4 easy, -10 to -20 hard (est.)    Medium
+QuantTrio AWQ          12.4 GB  ~18 GB    -0.5 to -1 easy, -3 to -8 hard (est.)    Low
+cyankiwi AWQ-4bit       9.1 GB  ~15 GB    -1 easy, -4 to -12 hard (est.)           Low

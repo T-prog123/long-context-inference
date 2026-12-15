@@ -1,0 +1,8 @@
+# Local Python virtual environments
+/.venv/
+/.venv-*/
+
+# Generated benchmark inputs and local runs
+/benchmarks/data/
+/benchmarks/results/
+__pycache__/
