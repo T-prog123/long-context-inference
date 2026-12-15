@@ -92,7 +92,7 @@ class TestMCB(unittest.TestCase):
             self.assertEqual(summary["status"], "Complete")
             self.assertEqual([row["correct"] for row in summary["rows"]], [19] * 4 + [149])
             self.assertEqual(len(seen), 230)
-            self.assertEqual([body["max_tokens"] for body in seen], [128] * 80 + [512] * 150)
+            self.assertEqual([body["max_tokens"] for body in seen], [128] * 80 + [2048] * 150)
             markdown = next(Path(tmp).glob("*/summary.md")).read_text()
             self.assertEqual(markdown.count("19/20 | 95.00%"), 4)
             self.assertIn("149/150 | 99.33%", markdown)

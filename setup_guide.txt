@@ -159,12 +159,11 @@ expected answers, finish reasons and scores.
 
 Interpretation and next experiment
 ----------------------------------
-The runner imposed 128 new tokens for retrieval and 512 for GSM8K. Of 13
-GSM8K misses, 12 hit the cap and one stopped naturally. A longer budget may
-change the result. A 2,048-token rerun was proposed but has not been run.
-To try it, change MATH_LIMIT in benchmarks/mcb.py and the matching limit
-assertion in benchmarks/test_mcb.py, then establish a new BF16 reference.
-The run command evaluates the full suite. Keep the original result intact.
+The reference run above capped GSM8K responses at 512 new tokens. Of 13
+misses, 12 hit the cap and one stopped naturally. The runner now allows
+2,048 new tokens for GSM8K. Retrieval still allows 128. Run the suite again
+to establish a BF16 reference with the new cap before comparing GSM8K
+scores across configurations. Keep the original result intact.
 
 Compare configurations using identical input hashes and generation settings.
 Report changes in percentage points per row. One retrieval miss shifts that

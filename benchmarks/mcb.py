@@ -24,7 +24,7 @@ LENGTHS = {"4K": 4096, "32K": 32768, "64K": 65536, "100K": 100000}
 NEEDLES = 20
 MATH = 150
 RETRIEVAL_LIMIT = 128
-MATH_LIMIT = 512
+MATH_LIMIT = 2048
 
 # Keep generated RULER2 inputs local to this project for both prepare and run.
 _ruler2._CACHE_ROOT = DATA

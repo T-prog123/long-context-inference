@@ -76,7 +76,7 @@ and dtype. The configured window alone does not guarantee enough KV slots.
 The defaults are `--base-url http://127.0.0.1:30000/v1` and
 `--model Qwen/Qwen3.5-9B`. Use the server's advertised model ID if different.
 Each example gets one greedy answer with thinking disabled and concurrency one.
-Generation stops naturally or at 128 new tokens for retrieval and 512 for GSM8K.
+Generation stops naturally or at 128 new tokens for retrieval and 2,048 for GSM8K.
 Check the truncation counts before interpreting accuracy.
 
 Each run creates a timestamped folder in `benchmarks/results/` with
