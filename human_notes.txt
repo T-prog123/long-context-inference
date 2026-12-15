@@ -98,6 +98,18 @@ GPQA               198 × 8     1–4 hours
 For time efficency, we opt for single needle with 20 samples 
 and GSM8K with 150 samples.
 
+Baseline qwen 3.5 9b results:
+
+Benchmark           Accuracy   Runtime
+----------------------------------------
+Single needle 4K    100%       14s
+Single needle 32K   100%       1m 06s
+Single needle 64K   100%       2m 26s
+Single needle 100K  100%       4m 09s
+GSM8K               91.33%     8m 55s
+----------------------------------------
+Total                          16m 50s
+
 
 
 5. Exisiting Implementations
@@ -135,3 +147,6 @@ Intel int4-AutoRound    9.0 GB  ~15 GB    -1 easy, -5 to -15 hard (est.)        
 AxionML NVFP4           9.4 GB  ~15 GB    -2 to -4 easy, -10 to -20 hard (est.)    Medium
 QuantTrio AWQ          12.4 GB  ~18 GB    -0.5 to -1 easy, -3 to -8 hard (est.)    Low
 cyankiwi AWQ-4bit       9.1 GB  ~15 GB    -1 easy, -4 to -12 hard (est.)           Low
+
+We decide to focus on "RedHatAI w4a16", "Intel AutoRound" ,
+"AxionML NVFP4", "cyankiwi AWQ"
