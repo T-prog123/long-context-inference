@@ -166,6 +166,20 @@ Full `perf.py` (median of 5) and `mcb.py run`, 2026-12-19, same VM at 575 W. Sto
 - Raw: `benchmarks/results/perf/20261219T212254Z-lean-A.json`, `20261219T214103Z-lean-B-fp8kv.json`,
   MCB `benchmarks/results/20261219T212354.574447Z` (git-ignored).
 
+### Config B at the model's context limit (262,144 tokens)
+
+B with `--context-length 262144 --max-total-tokens 262144` (Qwen3.5-9B `max_position_embeddings`).
+One 261,000-token prompt + 500 output tokens, median of 3 runs, 2026-12-19, 575 W. Memory and time only;
+quality was not measured at this length.
+
+| | KV (FP8) | Rec. state | CUDA graphs | Other | **Peak** | TTFT cold | TTFT cached | Decode | ITL p50 / p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| B, 100,000 tokens | 1.56 | 0.29 | 0.10 | 2.58 | **12.64 GiB** | 12.1 s | 0.10 s | 176.4 tok/s | 5.67 / 5.79 ms |
+| B, 261,000 tokens | 4.00 | 0.29 | 0.10 | 2.64 | **15.14 GiB** | 55.1 s | 0.15 s | 136.1 tok/s | 7.35 / 7.49 ms |
+
+- 261,000 tokens fit in 16 GiB with ~0.86 GiB to spare; only the KV cache grows.
+- Raw: `benchmarks/results/perf/20261219T220419Z-lean-B-262k.json` (git-ignored).
+
 ## Not yet measured
 
 - Startup and inference on a physical 16 GiB GPU, and performance at 150 W.
