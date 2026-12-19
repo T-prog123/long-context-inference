@@ -423,6 +423,22 @@ Quantized matrix multiplication   INT4 × BF16 → BF16    K1, K2, K3, K4
 Grouped-query attention           BF16 Q, K, V → BF16   K5, K6
 Dense matrix multiplication       BF16 × BF16 → BF16    K7
 
+
+
+
+
+Server Memory Paramters
+
+All memory is allocated at server launch. To save memory we can:
+1. lower the precision of the KV cache. bf 16 102k tokens 
+costs 3.125 GiB, we can go down to 8GiB.
+2. allocate less slots to the current recurent state (might
+save 0.4 GiB, will slow down recurent requests)
+3. CUDA graphs: disable it for preffill, save 1 GiB
+4. 
+
+
+
 TO DO AT END: add 100 BFCL test cases.
 
 next steps, on autoround:

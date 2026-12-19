@@ -139,6 +139,33 @@ Each row is one 100K request (`perf.py --lengths 100000 --runs 1`), RTX 5090 at 
 - Individual savings sum to 2.76 GiB; combined saves 2.64 GiB.
 - Raw: `benchmarks/results/perf/20261219T21*-mem-*.json` and `benchmarks/results/server-mem-*.log` (git-ignored).
 
+### Lean launch configs: full speed and quality
+
+- **A**: `--disable-prefill-cuda-graph --chunked-prefill-size 2048`, `MAMBA_SLOTS=5` (BF16 KV). Cannot change answers in a meaningful way, so speed only.
+- **B**: A + `--kv-cache-dtype fp8_e4m3`. Speed and MCB.
+
+Full `perf.py` (median of 5) and `mcb.py run`, 2026-12-19, same VM at 575 W. Stock is the same day's
+`intel-autoround-lci0` run (custom kernels off).
+
+| | Stock | A | B (FP8 KV) |
+|---|---:|---:|---:|
+| **Peak at 100K (GiB)** | **15.28** | **14.21** | **12.64** |
+| Decode 4K / 32K / 64K / 100K (tok/s) | 215.8 / 190.5 / 168.9 / 151.6 | 217.6 / 190.3 / 168.9 / 151.6 | 217.2 / 201.3 / 189.3 / 176.4 |
+| TTFT cold 4K / 32K / 100K (s) | 0.29 / 2.62 / 10.48 | 0.29 / 2.63 / 10.90 | 0.29 / 2.80 / 12.12 |
+| TTFT cached 4K / 32K / 100K (s) | 0.041 / 0.051 / 0.068 | 0.070 / 0.078 / 0.095 | 0.069 / 0.080 / 0.099 |
+| ITL p50 / p95 4K (ms) | 4.63 / 4.73 | 4.60 / 4.71 | 4.61 / 4.71 |
+| ITL p50 / p95 100K (ms) | 6.58 / 6.73 | 6.59 / 6.71 | 5.67 / 5.79 |
+| E2E 32K + 300 (s) | 4.19 | 4.22 | 4.27 |
+| Needles 4K / 32K / 64K / 100K | 20 / 20 / 20 / 20 | not run | 20 / 20 / 20 / 20 |
+| GSM8K (/150) | 144 | not run | 143 (BF16 ref: 146) |
+
+- A saves 1.07 GiB with no decode cost; cold TTFT at 100K is 4% slower and cached TTFT ~27 ms slower
+  (likely because the short uncached tail now runs without a prefill graph; not verified).
+- B saves 2.64 GiB. FP8 KV halves attention reads, so decode is faster as context grows (+16% at 100K)
+  but cold prefill is slower (+16% at 100K). Retrieval is unchanged; GSM8K is one answer lower, within noise.
+- Raw: `benchmarks/results/perf/20261219T212254Z-lean-A.json`, `20261219T214103Z-lean-B-fp8kv.json`,
+  MCB `benchmarks/results/20261219T212354.574447Z` (git-ignored).
+
 ## Not yet measured
 
 - Startup and inference on a physical 16 GiB GPU, and performance at 150 W.
