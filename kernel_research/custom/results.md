@@ -1,4 +1,82 @@
-# AutoRound v1 across the recorded shapes
+# AutoRound kernel results
+
+All versions run on the same RTX 5090 with the same synthetic inputs.
+Speedup is stock time divided by version time, so values above 1 are faster.
+Kernels without a newer version keep their previous one.
+
+## Summary
+
+| Kernel | Shapes | v1 vs stock | v2 vs stock | v2 vs v1 |
+|---|---:|---:|---:|---:|
+| K1 INT4 prefill | 10 | 1.008× | — | — |
+| K2 INT4 B/A prefill | 2 | 1.272× | — | — |
+| **K3 INT4 decode**, per token | 5 | **1.093×** | **1.108×** | **1.014×** |
+| K4 INT4 B/A decode | 1 | 6.000× | — | — |
+| K5 attention prefill | 25 | 1.055× | — | — |
+| K5 shuffled | 25 | 1.055× | — | — |
+| K6 attention decode | 50 | 1.014× | — | — |
+| K6 shuffled | 50 | 1.017× | — | — |
+| K7 LM head | 1 | 1.056× | — | — |
+
+Rows other than K3 give the geometric mean of the per-shape speedups in the
+[v1 run](#v1). K3 weights each shape by its calls per generated token (32,
+8, 24, 32 and 32 for the shapes in the [v2 table](#k3-v2)) and uses the
+precise timer described there. The K3 shape mean from the v1 run is 1.088×.
+
+## v2
+
+Only K3 has a v2. [The GEMV](K3_int4_decode/v2/gemv.cu) reads the stock
+Marlin weight layout without repacking. It runs the 4,096 × 4,096 output
+projections and keeps the v1 Marlin configuration for the other four shapes,
+where the two tie within 1%. Its output is bit-identical across calls.
+Worst row-relative L2 error against FP32 was 0.22%.
+
+### K3 v2
+
+Median **kernel microseconds** over 100 CUDA graph replays per cell, seed 123.
+
+| M × K × N | Calls per token | Stock | v1 | v2 | v1 speedup | v2 speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 × 12288 × 4096 | 32 | 20.77 | 18.37 | 18.35 | 1.131× | 1.132× |
+| 1 × 4096 × 10240 | 8 | 15.97 | 14.91 | 14.91 | 1.071× | 1.071× |
+| 1 × 4096 × 12288 | 24 | 18.43 | 17.79 | 17.76 | 1.036× | 1.038× |
+| 1 × 4096 × 24576 | 32 | 34.67 | 33.02 | 33.06 | 1.050× | 1.049× |
+| 1 × 4096 × 4096 | 32 | 10.43 | 8.13 | **7.04** | 1.283× | **1.482×** |
+| **Per token** | 128 | 2,677.9 | 2,450.9 | **2,415.9** | 1.093× | **1.108×** |
+
+These times come from `python kernel_research/kernel_times.py --kernels K3
+--versions v1 v2`, which differs from the v1 run in two ways:
+
+- **CUPTI kernel durations** instead of CUDA events. Events on this VM
+  advance in 2.048 µs steps and include about 3 µs of graph launch. The
+  CUPTI timer has 32 ns resolution and excludes launch gaps, like the
+  original model traces.
+- **A read-only 256 MiB cache sweep.** The `add_` sweep in compare.py leaves
+  L2 full of dirty lines. Writing them back slows each memory-bound kernel by
+  1–2 µs, more than the difference being measured.
+
+The compare.py run passed launch identity and both FP32 checks for all five
+shapes. It reported 1.000× against stock for 4,096 × 4,096, because both
+times fell in the same 12.29 µs event step.
+
+### Hardware limits
+
+Nsight Compute (`python kernel_research/profile_ncu.py`) places all three
+priority kernels at or near the limit of this GPU:
+
+| Kernel | Bound by | Stock | Best version | Measured ceiling |
+|---|---|---|---|---|
+| K1 | Tensor cores | 47% hmma pipe | 47% | 46% for a cuBLAS BF16 GEMM |
+| K5 at 98,304 KV | Tensor cores | 39% | 45% (v1) | 46% |
+| K3 | DRAM | — | ≈1,720 GB/s incremental | 1,792 GB/s theoretical |
+
+GeForce Blackwell runs BF16 MMA with FP32 accumulation at half the counter's
+peak, so about 46% is the practical ceiling. K3 also pays about 2–3 µs per call
+for latency, ramp-up and the final reduction. Hiding that requires
+overlapping consecutive kernels in the model, which this isolated benchmark
+does not measure.
+
+## v1
 
 This fixed-configuration run covered all 94 single-request shapes and both
 KV page layouts for attention. All 169 comparisons passed the stock launch
@@ -20,7 +98,7 @@ Run `python kernel_research/compare.py --seed 123` to repeat the comparison.
 See [method and hardware](README.md#measurement). The K6 rows expand the
 25 decode steps for each prompt and measure stock at each exact length.
 
-## K1
+### K1
 
 | M × K × N | v1 configuration | Stock | v1 | Speedup |
 |---|---|---:|---:|---:|
@@ -35,14 +113,14 @@ See [method and hardware](README.md#measurement). The K6 rows expand the
 | 4096 × 4096 × 24576 | `marlin-0-grid170` | 3,551.23 | 3,514.37 | 1.010× |
 | 4096 × 4096 × 4096 | `marlin-0-grid170` | 592.86 | 592.88 | 1.000× |
 
-## K2
+### K2
 
 | M × K × N | v1 configuration | Stock | v1 | Speedup |
 |---|---|---:|---:|---:|
 | 1792 × 4096 × 64 | `marlin-4-grid160` | 24.58 | 18.43 | 1.333× |
 | 4096 × 4096 × 64 | `marlin-4-grid256` | 34.80 | 28.67 | 1.214× |
 
-## K3
+### K3
 
 | M × K × N | v1 configuration | Stock | v1 | Speedup |
 |---|---|---:|---:|---:|
@@ -52,13 +130,13 @@ See [method and hardware](README.md#measurement). The K6 rows expand the
 | 1 × 4096 × 24576 | `marlin-6-grid384` | 43.01 | 36.86 | 1.167× |
 | 1 × 4096 × 4096 | `marlin-6-grid128` | 12.29 | 12.29 | 1.000× |
 
-## K4
+### K4
 
 | M × K × N | v1 configuration | Stock | v1 | Speedup |
 |---|---|---:|---:|---:|
 | 1 × 4096 × 64 | `narrow-gemv-w8` | 24.58 | 4.10 | 6.000× |
 
-## K5
+### K5
 
 Each row compares the same logical tokens in both physical layouts.
 
@@ -90,7 +168,7 @@ Each row compares the same logical tokens in both physical layouts.
 | 4,096 | 98,304 | 35,863.55 | 32,717.34 | 1.096× | 35,879.94 | 32,701.42 | 1.097× |
 | 1,696 | 100,000 | 16,358.70 | 13,943.30 | 1.173× | 16,346.03 | 13,954.05 | 1.171× |
 
-## K6
+### K6
 
 Each row compares the same logical tokens in both physical layouts.
 
@@ -147,7 +225,7 @@ Each row compares the same logical tokens in both physical layouts.
 | 1 | 100,024 | 270.34 | 266.24 | 1.015× | 274.61 | 272.37 | 1.008× |
 | 1 | 100,025 | 270.86 | 266.24 | 1.017× | 275.46 | 272.38 | 1.011× |
 
-## K7
+### K7
 
 | M × K × N | v1 configuration | Stock | v1 | Speedup |
 |---|---|---:|---:|---:|

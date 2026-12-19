@@ -107,7 +107,9 @@ if __name__ == "__main__":
     parser.add_argument("--list", action="store_true", help="list selected cases without CUDA")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--sweep", action="store_true", help="time every candidate before validation")
+    parser.add_argument("--version", default=VERSION, help="custom/<kernel>/<version> to compare")
     args = parser.parse_args()
+    VERSION = args.version
     if args.kernels:
         cases = [c for c in cases if c["kernel"] in args.kernels]
     if args.case:

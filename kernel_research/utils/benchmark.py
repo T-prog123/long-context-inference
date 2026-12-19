@@ -113,3 +113,42 @@ def run_case(case, signatures, args, folder, bandwidth_gbs):
         with tempfile.TemporaryDirectory() as temp:
             checks = check_run(call, Path(temp) / "trace.json", expected, output, reference)
     return dict(case=case, timing=timing, **checks)
+
+
+
+def kernel_times(call, repeats, cold_cache=True):
+    """GPU kernel time per call from CUPTI timestamps, in microseconds.
+
+    CUDA events on the reference VM advance in 2.048 us steps, too coarse
+    for 10 us kernels. CUPTI records each kernel with 32 ns resolution, as in
+    the original model traces. Each value sums the kernels one call launches,
+    excluding launch gaps and the cache sweep before the call.
+
+    The cold sweep only reads 256 MiB. A sweep that writes, like measure(),
+    leaves L2 full of dirty lines whose write-back slows the next
+    memory-bound kernel by 1-2 us. During decode, L2 mostly holds clean weights.
+    """
+    import os
+    import torch
+
+    def trace(n, sweep):
+        torch.cuda.synchronize()
+        with torch.profiler.profile(activities=[torch.profiler.ProfilerActivity.CUDA]) as prof:
+            for _ in range(n):
+                if sweep is not None:
+                    sweep.sum(0, keepdim=True)
+                call()
+            torch.cuda.synchronize()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "trace.json")
+            prof.export_chrome_trace(path)
+            return sorted(kernel_events(path), key=lambda e: e["ts"])
+
+    per_call = len(trace(1, None))
+    sweep = torch.ones(64 * 1024**2, device="cuda", dtype=torch.float32) if cold_cache else None
+    events = trace(repeats, sweep)
+    stride = per_call + (sweep is not None)
+    if len(events) != repeats * stride:
+        raise RuntimeError(f"expected {repeats * stride} kernels, saw {len(events)}")
+    return [round(sum(e["dur"] for e in events[i + (sweep is not None):i + stride]), 3)
+            for i in range(0, len(events), stride)]

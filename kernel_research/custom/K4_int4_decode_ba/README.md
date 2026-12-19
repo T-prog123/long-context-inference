@@ -8,7 +8,7 @@ Original two-seed result for **1 × 4096 × 64**. See the [measurement method an
 
 ## v1
 
-[All measured shapes](../v1_results.md#k4)
+[All measured shapes](../results.md#k4)
 
 `narrow-gemv-w8`
 

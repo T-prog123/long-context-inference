@@ -8,7 +8,7 @@ Original two-seed result for **1 × 4096 × 248320**. See the [measurement metho
 
 ## v1
 
-[All measured shapes](../v1_results.md#k7)
+[All measured shapes](../results.md#k7)
 
 `head-1x4096-w4`
 

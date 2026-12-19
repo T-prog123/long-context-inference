@@ -8,7 +8,7 @@ Original two-seed result for **4096 × 4096 × 24576**. See the [measurement met
 
 ## v1
 
-[All measured shapes](../v1_results.md#k1)
+[All measured shapes](../results.md#k1)
 
 `marlin-0-grid170`
 

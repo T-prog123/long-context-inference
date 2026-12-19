@@ -28,7 +28,7 @@ remains reserved.
 
 The default comparison covers every shape from the two single-request
 AutoRound traces per phase. It runs **94 shapes** and **169 comparisons**
-after adding the shuffled layouts. [Full timing table](v1_results.md).
+after adding the shuffled layouts. [Full timing table](results.md).
 
 | Kernel | Shapes | Inputs |
 |---|---:|---|

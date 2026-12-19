@@ -8,7 +8,7 @@ Original two-seed result for **4,096 Q / 98,304 KV**. See the [measurement metho
 
 ## v1
 
-[All measured shapes](../v1_results.md#k5)
+[All measured shapes](../results.md#k5)
 
 `fa2-prefill-split-24576`
 

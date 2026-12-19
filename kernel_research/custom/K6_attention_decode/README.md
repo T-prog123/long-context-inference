@@ -8,7 +8,7 @@ Original two-seed result for **1 Q / 100,001 KV**. See the [measurement method a
 
 ## v1
 
-[All measured shapes](../v1_results.md#k6)
+[All measured shapes](../results.md#k6)
 
 `fa2-split-2501`
 

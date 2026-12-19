@@ -14,3 +14,15 @@ we focus on K3 (~50% of decode time), K5 (up to 35% of prefill),
 then k1 (up to 90% of prefill, but marlin already optimzied).
 
 note: K4 overlaps with K3, so further speedups will likely be throttled by K3.
+
+
+Fixed shapes, same on every call:
+
+K3: decode linear, M = 1
+K4: decode B/A, M = 1
+K7: LM head, 1 × 4096 × 248320
+Shapes vary with token count:
+
+K1, K2 (prefill linear): M is 4096 for every full chunk. The last chunk's M depends on the prompt length, anywhere from 1 to 4096.
+K5 (prefill attention): KV length grows with every chunk. The last chunk also has a variable query count.
+K6 (decode attention): KV length grows by 1 with every generated token.
