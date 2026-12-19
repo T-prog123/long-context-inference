@@ -7,6 +7,40 @@ Roadmap:
 1. Model and runtime selection
    Select Qwen3.5-9B and SGLang.
 
+      Token IDs
+         ↓
+      Embedding (248,320 × 4,096)
+         ↓
+      ┌──────────────────────────────────────────┐
+      │ Repeat 8 times                          │
+      │                                          │
+      │   3 × Gated DeltaNet blocks              │
+      │   1 × Full Attention block               │
+      │                                          │
+      └──────────────────────────────────────────┘
+         ↓
+      Final RMSNorm
+         ↓
+      LM head (4,096 → 248,320)
+         ↓
+      Logits → next token
+
+
+
+      each block is roughly:
+
+      Input (4,096)
+         │
+         ├── RMSNorm
+         ├── GDN OR Full Attention
+         ├── Add residual
+         │
+         ├── RMSNorm
+         ├── Dense MLP (SwiGLU)
+         ├── Add residual
+         │
+      Output (4,096)
+
 2. Theoretical analysis
    Calculate memory requirements, bandwidth and compute ceilings.
    Establish feasibility within the 16 GiB memory budget.
@@ -204,6 +238,189 @@ AutoRound, cyankiwi and AxionML were below 16 GiB during inference on the
 choice going forward. Startup peaks, a physical 16 GiB card and the 150 W
 profile remain unverified.
 
+autorund quantization looks like this:
 
+(★ indicates INT4 weights with BF16 activations)
+
+Token IDs
+    ↓
+Embedding                              BF16
+    ↓
+┌─────────────────────────────────────────────────┐
+│ 32 blocks                                       │
+│                                                 │
+│   RMSNorm                             BF16      │
+│                                                 │
+│   GDN (24 blocks)                               │
+│       QKVZ projection                 INT4  ★   │
+│       BA projection                   INT4  ★   │
+│       Convolution                     BF16      │
+│       Recurrent state                 FP32      │
+│       Gated normalization             BF16      │
+│       Output projection               INT4  ★   │
+│                                                 │
+│   OR Full Attention (8 blocks)                  │
+│       QKV + gate projection           INT4  ★   │
+│       Q/K norm + RoPE                 BF16      │
+│       KV cache                        BF16      │
+│       Attention                       BF16      │
+│       Output projection               INT4  ★   │
+│                                                 │
+│   Add residual                        BF16      │
+│   RMSNorm                             BF16      │
+│                                                 │
+│   Dense MLP                                     │
+│       Gate projection                 INT4  ★   │
+│       Up projection                   INT4  ★   │
+│       SiLU × multiply                 BF16      │
+│       Down projection                 INT4  ★   │
+│                                                 │
+│   Add residual                        BF16      │
+└─────────────────────────────────────────────────┘
+    ↓
+Final RMSNorm                          BF16
+    ↓
+LM head                                BF16
+    ↓
+Logits
+
+
+
+
+
+
+
+6. profiling
+
+
+RELATIVE GPU KERNEL TIME
+
+Kernel family                   Prefill 4K   Prefill 100K   Decode 4K   Decode 100K
+-----------------------------------------------------------------------------------
+Marlin (INT4 × BF16 GEMM/GEMV)       89.6%          60.1%       64.4%         46.2%
+FlashInfer attention                  2.5%          34.6%        2.8%         28.6%
+BF16 GEMV (LM head)                   0.4%           0.3%       23.9%         17.2%
+Everything else                       7.5%           5.0%        8.9%          8.0%
+
+
+ABSOLUTE GPU KERNEL TIME (ms)
+
+Kernel family                   Prefill 4K   Prefill 100K   Decode 4K   Decode 100K
+-----------------------------------------------------------------------------------
+Marlin                                 288          7,040        3.46          3.45
+FlashInfer attention                     8          4,059        0.15          2.13
+BF16 GEMV (LM head)                      1             32        1.29          1.28
+Everything else                         24            585        0.48          0.61
+-----------------------------------------------------------------------------------
+Total                                  321         11,716        5.37 (2,685)  7.48 (3,740)
+
+
+for kerenl-specific detail: 
+
+ID   Actual baseline kernel         Prefill 4K   Prefill 100K   Decode 4K   Decode 100K
+---------------------------------------------------------------------------------------
+K1   Marlin GEMM — variant A            89.39%         59.96%           —             —
+K2   Marlin GEMM — variant B             0.18%          0.12%           —             —
+K3   Marlin GEMV — variant A                 —              —      55.32%        39.67%
+K4   Marlin GEMV — variant B                 —              —       9.06%         6.50%
+K5   FlashInfer prefill attention        2.54%         34.65%           —             —
+K6   FlashInfer decode attention             —              —       2.77%        28.55%
+K7   cuBLAS BF16 GEMV (LM head)          0.40%          0.28%      23.93%        17.17%
+     Everything else                     7.48%          4.99%       8.91%         8.10%
+
+
+Further more, to undersatnd where marlin and Flash infer intervene:
+
+GDN (24 blocks)
+│
+├── QKVZ projection          INT4 × BF16    MARLIN
+├── BA projection            INT4 × BF16    MARLIN
+├── Convolution              BF16           Triton
+├── Recurrent state update   FP32           Triton (GDN)
+├── Gated normalization      BF16           Triton
+└── Output projection        INT4 × BF16    MARLIN
+
+
+Full Attention (8 blocks)
+│
+├── QKV + gate projection    INT4 × BF16    MARLIN
+├── Q/K norm + RoPE          BF16           Triton
+├── Store KV cache           BF16           SGLang
+│
+├── Attention
+│   ├── Q × Kᵀ               BF16 × BF16    FLASHINFER ┐
+│   ├── Scale + mask                        FLASHINFER │ Fused
+│   ├── Softmax                             FLASHINFER │ kernel*
+│   └── P × V                BF16 × BF16    FLASHINFER ┘
+│
+├── Output gating            BF16           Triton
+└── Output projection        INT4 × BF16    MARLIN
+
+
+Dense MLP (32 blocks)
+│
+├── Gate + Up projection     INT4 × BF16    MARLIN
+├── SiLU × multiply          BF16           SGLang
+└── Down projection          INT4 × BF16    MARLIN
+
+
+to synthesize, currently we have: 
+
+              CURRENT AUTOROUND
+
+INT4 weights ──→ Marlin ──→ BF16 Q, K, V
+                                  │
+                             BF16 KV cache
+                                  │
+                                  ↓
+                              FlashInfer
+                                  │
+                                  ↓
+                             BF16 output
+                                  │
+INT4 weights ──→ Marlin ←─────────┘
+
+
+for even more detail:
+
+                                    PREFILL    DECODE
+Token IDs
+    ↓
+Embedding                              —          —
+    ↓
+32 blocks
+│
+├── GDN (24 blocks)
+│   ├── QKVZ projection               K1         K3
+│   ├── BA projection                 K2         K4
+│   ├── Convolution                    —          —
+│   ├── Recurrent state                —          —
+│   ├── Gated normalization            —          —
+│   └── Output projection             K1         K3
+│
+├── OR Full Attention (8 blocks)
+│   ├── QKV + gate projection         K1         K3
+│   ├── Q/K norm + RoPE                —          —
+│   ├── KV cache storage               —          —
+│   ├── Attention                     K5         K6
+│   └── Output projection             K1         K3
+│
+├── Dense MLP
+│   ├── Gate + Up projection          K1         K3
+│   ├── SiLU × multiply                —          —
+│   └── Down projection               K1         K3
+│
+Final RMSNorm                          —          —
+    ↓
+LM head                               K7         K7
+    ↓
+Logits
 
 TO DO AT END: add 100 BFCL test cases.
+
+next steps, on autoround:
+
+ - optimize server memory allocaiton, for example cuda graphs during Prefill
+ - experiment with an fp 8 kv cache (already implemented, no need for you to do it)
+ - try custom kernel, for speed and perhaps for memory
+ - try more extensive benchmarking 

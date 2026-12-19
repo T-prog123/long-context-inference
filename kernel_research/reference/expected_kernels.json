@@ -1,0 +1,731 @@
+{
+  "source": "intel-autoround-20261215T220753Z",
+  "sglang_tree": "fc793a54fd70cb64c2e5944b51c6b674a128727c",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "bandwidth_gbs": 1792,
+  "traces": {
+    "ctx4k-1797372622.5340896-TP-0-EXTEND.trace.json.gz": {
+      "steps": 1,
+      "launches": {
+        "K1": 320,
+        "K2": 24,
+        "K5": 8,
+        "K7": 1,
+        "gdn": 24,
+        "other": 541,
+        "silu": 32
+      },
+      "summed_us": {
+        "K1": 287381.61,
+        "K2": 579.911,
+        "K5": 8174.83,
+        "K7": 1298.855,
+        "gdn": 3126.032,
+        "other": 15227.37,
+        "silu": 5697.791
+      }
+    },
+    "ctx4k-1797372622.5340896-TP-0-DECODE.trace.json.gz": {
+      "steps": 25,
+      "launches": {
+        "K3": 3200,
+        "K4": 600,
+        "K6": 200,
+        "K6_merge": 200,
+        "K7": 25,
+        "gdn": 600,
+        "other": 4101,
+        "silu": 800
+      },
+      "summed_us": {
+        "K3": 74306.859,
+        "K4": 12171.912,
+        "K6": 3724.478,
+        "K6_merge": 615.874,
+        "K7": 32144.309,
+        "gdn": 2642.275,
+        "other": 7502.537,
+        "silu": 1209.15
+      }
+    },
+    "ctx100k-1797372565.5236213-TP-0-EXTEND.trace.json.gz": {
+      "steps": 25,
+      "launches": {
+        "K1": 7872,
+        "K2": 600,
+        "K5": 192,
+        "K5_tail": 8,
+        "K7": 25,
+        "gdn": 600,
+        "other": 13523,
+        "silu": 800
+      },
+      "summed_us": {
+        "K1": 7025561.808,
+        "K2": 14215.185,
+        "K5": 3912231.42,
+        "K5_tail": 146923.048,
+        "K7": 32478.613,
+        "gdn": 76030.928,
+        "other": 370543.32,
+        "silu": 138278.572
+      }
+    },
+    "ctx100k-1797372565.5236213-TP-0-DECODE.trace.json.gz": {
+      "steps": 25,
+      "launches": {
+        "K3": 3200,
+        "K4": 600,
+        "K6": 200,
+        "K6_merge": 200,
+        "K7": 25,
+        "gdn": 600,
+        "other": 4101,
+        "silu": 800
+      },
+      "summed_us": {
+        "K3": 74172.339,
+        "K4": 12155.127,
+        "K6": 53374.112,
+        "K6_merge": 1105.16,
+        "K7": 32104.756,
+        "gdn": 2641.585,
+        "other": 10188.866,
+        "silu": 1210.279
+      }
+    }
+  },
+  "signatures": {
+    "K1": {
+      "name": "void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 256, 4, 16, 4, false, 4, 8, false>(int4 const*, int4 const*, int4*, int4*, int4 const*, unsigned short const*, int4 const*, int const*, int, int, int, int, int, int*, bool, bool, int)",
+      "grid": [
+        170,
+        1,
+        1
+      ],
+      "block": [
+        256,
+        1,
+        1
+      ],
+      "shared_bytes": 101376
+    },
+    "K2": {
+      "name": "void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 4, 4, 8, false, 4, 8, false>(int4 const*, int4 const*, int4*, int4*, int4 const*, unsigned short const*, int4 const*, int const*, int, int, int, int, int, int*, bool, bool, int)",
+      "grid": [
+        170,
+        1,
+        1
+      ],
+      "block": [
+        128,
+        1,
+        1
+      ],
+      "shared_bytes": 101376
+    },
+    "K3": {
+      "name": "void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 256, 1, 8, 8, true, 4, 8, false>(int4 const*, int4 const*, int4*, int4*, int4 const*, unsigned short const*, int4 const*, int const*, int, int, int, int, int, int*, bool, bool, int)",
+      "grid": [
+        170,
+        1,
+        1
+      ],
+      "block": [
+        256,
+        1,
+        1
+      ],
+      "shared_bytes": 101376
+    },
+    "K4": {
+      "name": "void sglang::device::marlin::Marlin<__nv_bfloat16, 1125899907892224l, 1125899906909960l, 128, 1, 4, 8, true, 4, 8, false>(int4 const*, int4 const*, int4*, int4*, int4 const*, unsigned short const*, int4 const*, int const*, int, int, int, int, int, int*, bool, bool, int)",
+      "grid": [
+        170,
+        1,
+        1
+      ],
+      "block": [
+        128,
+        1,
+        1
+      ],
+      "shared_bytes": 101376
+    },
+    "K5": {
+      "name": "void flashinfer::BatchPrefillWithPagedKVCacheKernel<true, flashinfer::KernelTraits<(flashinfer::MaskMode)1, 64u, 1u, 1u, 16u, 16u, 4u, 1u, (flashinfer::PosEncodingMode)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, int, flashinfer::DefaultAttention<false, false, false, false>, true, false, false>, PagedParams>(PagedParams)",
+      "grid": [
+        256,
+        1,
+        4
+      ],
+      "block": [
+        32,
+        4,
+        1
+      ],
+      "shared_bytes": 49152
+    },
+    "K5_tail": {
+      "name": "void flashinfer::BatchPrefillWithPagedKVCacheKernel<true, flashinfer::KernelTraits<(flashinfer::MaskMode)1, 64u, 1u, 1u, 16u, 16u, 4u, 1u, (flashinfer::PosEncodingMode)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, int, flashinfer::DefaultAttention<false, false, false, false>, true, false, false>, PagedParams>(PagedParams)",
+      "grid": [
+        106,
+        1,
+        4
+      ],
+      "block": [
+        32,
+        4,
+        1
+      ],
+      "shared_bytes": 49152
+    },
+    "K6": {
+      "name": "void flashinfer::BatchPrefillWithPagedKVCacheKernel<true, flashinfer::KernelTraits<(flashinfer::MaskMode)0, 16u, 1u, 1u, 16u, 16u, 1u, 4u, (flashinfer::PosEncodingMode)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, int, flashinfer::DefaultAttention<false, false, false, false>, true, false, false>, PagedParams>(PagedParams)",
+      "grid": [
+        85,
+        1,
+        4
+      ],
+      "block": [
+        32,
+        1,
+        4
+      ],
+      "shared_bytes": 73728
+    },
+    "K6_merge": {
+      "name": "void flashinfer::PersistentVariableLengthMergeStatesKernel<8u, 32u, 4u, 4u, __nv_bfloat16, __nv_bfloat16, int>(__nv_bfloat16*, float*, int*, __nv_bfloat16*, float*, unsigned int, unsigned int*, unsigned int)",
+      "grid": [
+        170,
+        1,
+        1
+      ],
+      "block": [
+        32,
+        4,
+        1
+      ],
+      "shared_bytes": 8704
+    },
+    "K7": {
+      "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+      "grid": [
+        62080,
+        1,
+        1
+      ],
+      "block": [
+        16,
+        4,
+        1
+      ],
+      "shared_bytes": 272
+    }
+  },
+  "cases": [
+    {
+      "id": "K1-1792x12288x4096",
+      "kernel": "K1",
+      "launches": [
+        "K1"
+      ],
+      "m": 1792,
+      "k": 12288,
+      "n": 4096,
+      "reference_us": 903.382,
+      "observations": 32
+    },
+    {
+      "id": "K1-1792x4096x10240",
+      "kernel": "K1",
+      "launches": [
+        "K1",
+        "K1"
+      ],
+      "m": 1792,
+      "k": 4096,
+      "n": 10240,
+      "reference_us": 774.101,
+      "observations": 8
+    },
+    {
+      "id": "K1-1792x4096x12288",
+      "kernel": "K1",
+      "launches": [
+        "K1",
+        "K1"
+      ],
+      "m": 1792,
+      "k": 4096,
+      "n": 12288,
+      "reference_us": 925.062,
+      "observations": 24
+    },
+    {
+      "id": "K1-1792x4096x24576",
+      "kernel": "K1",
+      "launches": [
+        "K1",
+        "K1"
+      ],
+      "m": 1792,
+      "k": 4096,
+      "n": 24576,
+      "reference_us": 1833.7715,
+      "observations": 32
+    },
+    {
+      "id": "K1-1792x4096x4096",
+      "kernel": "K1",
+      "launches": [
+        "K1"
+      ],
+      "m": 1792,
+      "k": 4096,
+      "n": 4096,
+      "reference_us": 316.882,
+      "observations": 32
+    },
+    {
+      "id": "K1-4096x12288x4096",
+      "kernel": "K1",
+      "launches": [
+        "K1"
+      ],
+      "m": 4096,
+      "k": 12288,
+      "n": 4096,
+      "reference_us": 2056.987,
+      "observations": 800
+    },
+    {
+      "id": "K1-4096x4096x10240",
+      "kernel": "K1",
+      "launches": [
+        "K1",
+        "K1",
+        "K1",
+        "K1"
+      ],
+      "m": 4096,
+      "k": 4096,
+      "n": 10240,
+      "reference_us": 1764.811,
+      "observations": 200
+    },
+    {
+      "id": "K1-4096x4096x12288",
+      "kernel": "K1",
+      "launches": [
+        "K1",
+        "K1",
+        "K1",
+        "K1"
+      ],
+      "m": 4096,
+      "k": 4096,
+      "n": 12288,
+      "reference_us": 2109.771,
+      "observations": 600
+    },
+    {
+      "id": "K1-4096x4096x24576",
+      "kernel": "K1",
+      "launches": [
+        "K1",
+        "K1",
+        "K1",
+        "K1"
+      ],
+      "m": 4096,
+      "k": 4096,
+      "n": 24576,
+      "reference_us": 4191.5425,
+      "observations": 800
+    },
+    {
+      "id": "K1-4096x4096x4096",
+      "kernel": "K1",
+      "launches": [
+        "K1"
+      ],
+      "m": 4096,
+      "k": 4096,
+      "n": 4096,
+      "reference_us": 701.9075,
+      "observations": 800
+    },
+    {
+      "id": "K3-1x12288x4096",
+      "kernel": "K3",
+      "launches": [
+        "K3"
+      ],
+      "m": 1,
+      "k": 12288,
+      "n": 4096,
+      "reference_us": 23.008,
+      "observations": 1600
+    },
+    {
+      "id": "K3-1x4096x10240",
+      "kernel": "K3",
+      "launches": [
+        "K3"
+      ],
+      "m": 1,
+      "k": 4096,
+      "n": 10240,
+      "reference_us": 18.304,
+      "observations": 400
+    },
+    {
+      "id": "K3-1x4096x12288",
+      "kernel": "K3",
+      "launches": [
+        "K3"
+      ],
+      "m": 1,
+      "k": 4096,
+      "n": 12288,
+      "reference_us": 20.832,
+      "observations": 1200
+    },
+    {
+      "id": "K3-1x4096x24576",
+      "kernel": "K3",
+      "launches": [
+        "K3"
+      ],
+      "m": 1,
+      "k": 4096,
+      "n": 24576,
+      "reference_us": 37.824,
+      "observations": 1600
+    },
+    {
+      "id": "K3-1x4096x4096",
+      "kernel": "K3",
+      "launches": [
+        "K3"
+      ],
+      "m": 1,
+      "k": 4096,
+      "n": 4096,
+      "reference_us": 11.808,
+      "observations": 1600
+    },
+    {
+      "id": "K5-4096",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 4096,
+      "reference_us": 1024.965,
+      "observations": 16
+    },
+    {
+      "id": "K5-8192",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 8192,
+      "reference_us": 2538.509,
+      "observations": 8
+    },
+    {
+      "id": "K5-12288",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 12288,
+      "reference_us": 4200.9185,
+      "observations": 8
+    },
+    {
+      "id": "K5-16384",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 16384,
+      "reference_us": 5905.3435,
+      "observations": 8
+    },
+    {
+      "id": "K5-20480",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 20480,
+      "reference_us": 7607.673,
+      "observations": 8
+    },
+    {
+      "id": "K5-24576",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 24576,
+      "reference_us": 9304.0975,
+      "observations": 8
+    },
+    {
+      "id": "K5-28672",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 28672,
+      "reference_us": 11008.587,
+      "observations": 8
+    },
+    {
+      "id": "K5-32768",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 32768,
+      "reference_us": 12702.98,
+      "observations": 8
+    },
+    {
+      "id": "K5-36864",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 36864,
+      "reference_us": 14403.485,
+      "observations": 8
+    },
+    {
+      "id": "K5-40960",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 40960,
+      "reference_us": 16104.6465,
+      "observations": 8
+    },
+    {
+      "id": "K5-45056",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 45056,
+      "reference_us": 17810.8475,
+      "observations": 8
+    },
+    {
+      "id": "K5-49152",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 49152,
+      "reference_us": 19509.5295,
+      "observations": 8
+    },
+    {
+      "id": "K5-53248",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 53248,
+      "reference_us": 21210.082,
+      "observations": 8
+    },
+    {
+      "id": "K5-57344",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 57344,
+      "reference_us": 22907.8515,
+      "observations": 8
+    },
+    {
+      "id": "K5-61440",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 61440,
+      "reference_us": 24614.3245,
+      "observations": 8
+    },
+    {
+      "id": "K5-65536",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 65536,
+      "reference_us": 26313.9335,
+      "observations": 8
+    },
+    {
+      "id": "K5-69632",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 69632,
+      "reference_us": 28005.623,
+      "observations": 8
+    },
+    {
+      "id": "K5-73728",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 73728,
+      "reference_us": 29712.513,
+      "observations": 8
+    },
+    {
+      "id": "K5-77824",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 77824,
+      "reference_us": 31408.609,
+      "observations": 8
+    },
+    {
+      "id": "K5-81920",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 81920,
+      "reference_us": 33117.596,
+      "observations": 8
+    },
+    {
+      "id": "K5-86016",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 86016,
+      "reference_us": 34825.462,
+      "observations": 8
+    },
+    {
+      "id": "K5-90112",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 90112,
+      "reference_us": 36543.521,
+      "observations": 8
+    },
+    {
+      "id": "K5-94208",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 94208,
+      "reference_us": 38255.851,
+      "observations": 8
+    },
+    {
+      "id": "K5-98304",
+      "kernel": "K5",
+      "launches": [
+        "K5"
+      ],
+      "q_len": 4096,
+      "kv_len": 98304,
+      "reference_us": 39983.638,
+      "observations": 8
+    },
+    {
+      "id": "K5-100000",
+      "kernel": "K5",
+      "launches": [
+        "K5_tail"
+      ],
+      "q_len": 1696,
+      "kv_len": 100000,
+      "reference_us": 18365.601,
+      "observations": 8
+    },
+    {
+      "id": "K6-4097",
+      "kernel": "K6",
+      "launches": [
+        "K6",
+        "K6_merge"
+      ],
+      "q_len": 1,
+      "kv_len": 4097,
+      "reference_us": 21.696,
+      "observations": 200
+    },
+    {
+      "id": "K6-100001",
+      "kernel": "K6",
+      "launches": [
+        "K6",
+        "K6_merge"
+      ],
+      "q_len": 1,
+      "kv_len": 100001,
+      "reference_us": 272.418,
+      "observations": 200
+    },
+    {
+      "id": "K7-head",
+      "kernel": "K7",
+      "launches": [
+        "K7"
+      ],
+      "m": 1,
+      "k": 4096,
+      "n": 248320,
+      "reference_us": 1286.0075,
+      "observations": 76
+    }
+  ]
+}
