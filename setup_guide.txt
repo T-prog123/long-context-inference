@@ -4,7 +4,8 @@ Qwen3.5-9B | Handoff for the next agent
 Start in /workspace/long-context-inference. Read guidelines.txt for the
 experiment design and human_notes.txt for working notes. The completed
 reference run used BF16 on a single RTX 5090. The longer-term goal is
-100K context within a 16 GB inference budget while preserving quality.
+100K context within a 16 GiB inference budget while preserving quality.
+GPU capacity uses GiB (2^30 bytes). Disk sizes use decimal GB.
 
 PART 1 — INSTALLATION AND OPERATION
 ===================================
@@ -133,7 +134,7 @@ The local build reported 0.0.0.dev0 because it lacked upstream release
 tags. Identify the source by its Git tree with git rev-parse HEAD:sglang.
 Reference sglang tree    fc793a54fd70cb64c2e5944b51c6b674a128727c
 Reference model         Qwen/Qwen3.5-9B at the revision in step 2
-Hardware                RTX 5090, 32 GB, 450 W power limit
+Hardware                RTX 5090, 32 GiB, 450 W power limit
 
 Each question received one greedy answer with thinking disabled. RULER2
 mk_niah_basic used seed 42 and Qwen's tokenizer. GSM8K used the first
@@ -148,7 +149,7 @@ GSM8K                  137/150      91.33%        12        534.60
 
 All 230 requests completed in 1,009.83 seconds (16 min 50 s) on a warm
 server. This meets the 30-minute target. Setup and startup are excluded.
-The 16 GB and 150 W constrained configuration remains untested.
+The 16 GiB and 150 W constrained configuration remains untested.
 
 Local reference directory
     benchmarks/results/20261215T164427.200654Z/

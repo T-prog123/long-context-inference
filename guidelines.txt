@@ -1,5 +1,10 @@
 PROJECT: EFFICIENT LONG-CONTEXT LLM INFERENCE
 
+Reporting convention for this implementation
+We interpret the brief's 16 GB hardware budget as 16 GiB (17,179,869,184
+bytes). GPU memory uses GiB, bandwidth uses decimal GB/s and disk sizes
+use decimal GB. The original budget wording is retained below.
+
 1. OBJECTIVE
 ============
 

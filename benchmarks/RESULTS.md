@@ -1,6 +1,6 @@
 # Results: 4-bit Qwen3.5-9B checkpoints vs BF16
 
-Runs from 2026-12-15 on one RTX 5090 (32 GB, 450 W limit, driver 610.57.04).
+Runs from 2026-12-15 on one RTX 5090 (32 GiB, 450 W limit, driver 610.57.04).
 The software was SGLang source tree `fc793a54fd70`, torch 2.15.0+cu134 and sgl-eval 0.1.3.
 All runs used a batch size of 1, served with `benchmarks/serve.sh`:
 - context 102,400 tokens
@@ -72,31 +72,49 @@ Inter-token latency p50 / p95 (ms), end-to-end time for 32K in and 300 out, and 
 | redhat-w4a16 | 6.25 / 6.59 | 8.33 / 8.65 | 5.13 s | 0.49 / 0.36 |
 | axion-nvfp4 | 4.84 / 5.20 | 6.93 / 7.22 | **2.82 s** | **0.64 / 0.45** |
 
-Decode runs at 88% to 98% of the memory-bandwidth ceiling, which is 1,792 GB/s. That
-ceiling assumes every token reads all weights once plus the KV cache. It slightly
-overstates utilisation, because the weights include the vision encoder, which decode
-never reads.
+## Estimated decode traffic relative to peak bandwidth
 
-## Memory (GB)
+The estimate assumes one read of the loaded weights and the active KV cache per
+generated token. We scale the KV pool by input length / 102,400, convert GiB to
+bytes and multiply by measured tokens/s. The RTX 5090 ceiling is 1,792 × 10⁹ bytes/s.
 
-Peak GPU memory equals the reservation made at startup. It did not grow during the
-100K requests.
+| Model | 4K | 32K | 64K | 100K |
+|---|---:|---:|---:|---:|
+| bf16 | 97.1% | 96.0% | 95.5% | 95.1% |
+| cyankiwi-awq | 100.7% | 98.2% | 96.7% | 96.0% |
+| intel-autoround | 102.1% | 99.3% | 97.8% | 96.8% |
+| redhat-w4a16 | 100.5% | 98.2% | 97.2% | 96.4% |
+| axion-nvfp4 | 105.0% | 101.9% | 100.0% | 98.8% |
+
+Values above 100% expose an overestimate of bytes read per token. For example,
+the weight allocation includes the vision encoder, which text decode skips.
+Actual DRAM traffic was not measured.
+
+## GPU memory at 100K input tokens (GiB)
+
+We interpret the brief's “16 GB” as 16 GiB (17,179,869,184 bytes) of GPU memory.
+Peak is the highest device-wide NVML sample during the 100K benchmark, polled
+every 20 ms. Sampling starts after server startup and excludes model loading.
+The 100K peaks were within 0.002 GiB of the idle reservations.
 
 | Model | Weights | KV cache (102,400 tok) | Recurrent state | CUDA graphs | Other overhead | **Peak** |
 |---|---:|---:|---:|---:|---:|---:|
-| bf16 | 17.62 | 3.12 | 0.43 | 0.85 | 4.46 | **26.48** |
-| cyankiwi-awq | 8.43 | 3.12 | 0.43 | 1.03 | 3.76 | **16.77** |
-| intel-autoround | 8.11 | 3.12 | 0.43 | 1.01 | 3.75 | **16.41** |
-| redhat-w4a16 | 10.36 | 3.12 | 0.43 | 0.86 | 3.85 | **18.62** |
-| axion-nvfp4 | 8.37 | 3.12 | 0.43 | 1.15 | 3.83 | **16.89** |
+| bf16 | 17.62 | 3.12 | 0.43 | 0.85 | 2.64 | **24.66** |
+| cyankiwi-awq | 8.43 | 3.12 | 0.43 | 1.03 | 2.61 | **15.62** |
+| intel-autoround | 8.11 | 3.12 | 0.43 | 1.01 | 2.61 | **15.28** |
+| redhat-w4a16 | 10.36 | 3.12 | 0.43 | 0.86 | 2.57 | **17.34** |
+| axion-nvfp4 | 8.37 | 3.12 | 0.43 | 1.15 | 2.66 | **15.73** |
 
-"Other overhead" is the peak minus the listed parts. It covers the CUDA context, activation
-buffers and the PyTorch allocator cache, and it has not been broken down further. No
-configuration fits within 16 GB yet. By default, SGLang reserved 66 recurrent-state slots
-(3.2 GB) for this model, where 8 slots (0.43 GB) are enough for a batch size of 1.
+The original reports mixed decimal NVML totals with SGLang components already
+in GiB. We converted the totals and recomputed overhead as peak minus the four
+logged components. This residual includes CUDA context, activations, allocator
+cache and any other device usage. SGLang initially reserved 66 recurrent-state
+slots (~3.2 GiB). Eight slots (0.43 GiB) sufficed for these single-request runs.
 
-The 4-bit checkpoints decode 1.6x to 2.3x faster than BF16 and use 7.9 to 10.1 GB less memory.
+The 4-bit checkpoints saved 7.32–9.38 GiB versus BF16 at 100K. AutoRound,
+cyankiwi AWQ and AxionML NVFP4 stayed below 16 GiB. AutoRound had the lowest
+peak, leaving about 733 MiB. None stayed below 16 billion bytes.
 
 ## Not yet measured
 
-- The constrained configuration: a 16 GB budget and a 150 W limit.
+- Startup and inference on a physical 16 GiB GPU, and performance at 150 W.

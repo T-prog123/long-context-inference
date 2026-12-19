@@ -3,7 +3,7 @@
 # Usage: benchmarks/serve.sh {bf16|redhat-w4a16|intel-autoround|axion-nvfp4|cyankiwi-awq}
 # Pools are capped so memory reflects a 100K request, not "all the GPU we were given":
 #   KV_TOKENS   KV cache slots          (default 102400 = context window)
-#   MAMBA_SLOTS recurrent-state slots   (default 8, ~49 MB each; stock picked 66 = 3.2 GB)
+#   MAMBA_SLOTS recurrent-state slots   (default 8, ~0.43 GiB total; stock picked 66 = ~3.2 GiB)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source .venv-sglang/bin/activate

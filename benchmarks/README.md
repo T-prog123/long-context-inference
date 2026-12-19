@@ -84,3 +84,37 @@ Each run creates a timestamped folder in `benchmarks/results/` with
 The 30-minute target covers all five rows after preparation and server checks.
 A request failure or interruption leaves an incomplete report. Only compare
 complete runs with matching input hashes and generation settings.
+
+## GPU memory and bandwidth
+
+We interpret the hardware budget as 16 GiB (16 × 2³⁰ bytes). `perf.py` divides
+NVML device-wide byte counts by 2³⁰. The pinned SGLang revision already reports
+GiB for allocated weights, KV, recurrent states and CUDA graphs despite printing
+`GB` in the logs. All GPU memory fields use the `_gib` suffix.
+
+`static_reservation_gib` is sampled after server startup, before client warmup.
+`peak_gpu_gib` is the maximum sampled every 20 ms over the cold and cached
+requests for one input length. Short spikes and startup allocations can be missed.
+With a complete server log, `other_overhead_gib` subtracts the four rounded
+component sizes from that peak.
+
+`bandwidth_util_pct` estimates traffic as a percentage of the RTX 5090's
+1,792 GB/s (decimal). The calculation uses bytes on both sides. Counting
+all loaded weights can overestimate traffic and yield more than 100%.
+See [the results](RESULTS.md) for the assumptions and corrected tables.
+
+### Convert archived measurements
+
+The original December 15 performance JSON files used `_gb` for both units.
+To regenerate corrected copies with standard Python, pass the directory
+containing the original `perf/` and `perf-smoke/` folders.
+
+```bash
+python benchmarks/convert_perf.py profiling/results_long_context_inference
+python benchmarks/test_perf.py
+```
+
+The converter writes to `benchmarks/results/gib/` by default. It converts
+the two NVML fields, relabels SGLang values, and recalculates the derived
+metrics. The original measurements retain their original rounding. The
+archive and generated copies are local to the benchmark machine.

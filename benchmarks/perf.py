@@ -16,12 +16,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import httpx
-import pynvml
-
 ROOT = Path(__file__).resolve().parent
 QUESTION = 32  # tokens appended after the long context
 VOCAB = (1000, 100000)  # ordinary text-token id range in the Qwen tokenizer
+GIB = 1 << 30  # bytes per GiB of VRAM
+GB = 10**9  # bytes per decimal GB of bandwidth
 BANDWIDTH_GBS = 1792  # RTX 5090 theoretical memory bandwidth
 
 
@@ -34,6 +33,9 @@ class GpuSampler:
     """Polls device memory and power in the background; energy comes from NVML's counter."""
 
     def __init__(self, index=0, period=0.02):
+        import pynvml
+
+        self.nvml = pynvml
         pynvml.nvmlInit()
         self.handle = pynvml.nvmlDeviceGetHandleByIndex(index)
         self.period = period
@@ -41,28 +43,28 @@ class GpuSampler:
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._loop, daemon=True)
 
-    def used_gb(self):
-        return pynvml.nvmlDeviceGetMemoryInfo(self.handle).used / 1e9
+    def used_gib(self):
+        return self.nvml.nvmlDeviceGetMemoryInfo(self.handle).used / GIB
 
     def energy_j(self):
-        return pynvml.nvmlDeviceGetTotalEnergyConsumption(self.handle) / 1e3
+        return self.nvml.nvmlDeviceGetTotalEnergyConsumption(self.handle) / 1e3
 
     def _loop(self):
         while not self.stop.is_set():
-            self.peak = max(self.peak, pynvml.nvmlDeviceGetMemoryInfo(self.handle).used)
+            self.peak = max(self.peak, self.nvml.nvmlDeviceGetMemoryInfo(self.handle).used)
             time.sleep(self.period)
 
     def reset_peak(self):
         self.peak = 0
 
-    def peak_gb(self):
-        return self.peak / 1e9
+    def peak_gib(self):
+        return self.peak / GIB
 
     def info(self):
         return dict(
-            gpu=pynvml.nvmlDeviceGetName(self.handle),
-            power_limit_w=pynvml.nvmlDeviceGetPowerManagementLimit(self.handle) / 1e3,
-            driver=pynvml.nvmlSystemGetDriverVersion(),
+            gpu=self.nvml.nvmlDeviceGetName(self.handle),
+            power_limit_w=self.nvml.nvmlDeviceGetPowerManagementLimit(self.handle) / 1e3,
+            driver=self.nvml.nvmlSystemGetDriverVersion(),
         )
 
 
@@ -119,24 +121,43 @@ def flush(client, base):
 
 
 def parse_server_log(path):
-    """Startup memory breakdown from the most recent launch in an SGLang log."""
+    """This SGLang revision prints GiB as 'GB' for every component below."""
     text = Path(path).read_text(errors="replace")
-    text = text[text.rfind("server_args=") :]
+    text = text.rpartition("server_args=")[2]
     out = {}
     if m := re.search(r"Load weight end.*?mem usage=([\d.]+) GB", text):
-        out["weights_gb"] = float(m[1])
+        out["weights_gib"] = float(m[1])
     if m := re.search(r"Mamba Cache is allocated.*?max_mamba_cache_size: (\d+), "
                       r"conv_state size: ([\d.]+)GB, ssm_state size: ([\d.]+)GB", text):
         out["mamba_slots"] = int(m[1])
-        out["recurrent_state_gb"] = float(m[2]) + float(m[3])
+        out["recurrent_state_gib"] = float(m[2]) + float(m[3])
     if m := re.search(r"KV Cache is allocated.*?dtype: (\S+), #tokens: (\d+), "
                       r"K size: ([\d.]+) GB, V size: ([\d.]+) GB", text):
         out["kv_dtype"] = m[1].rstrip(",")
         out["kv_tokens"] = int(m[2])
-        out["kv_cache_gb"] = float(m[3]) + float(m[4])
+        out["kv_cache_gib"] = float(m[3]) + float(m[4])
     graphs = re.findall(r"CUDA graph end.*?mem usage=([\d.]+) GB", text)
-    out["cuda_graphs_gb"] = round(sum(map(float, graphs)), 2)
+    out["cuda_graphs_gib"] = round(sum(map(float, graphs)), 2)
     return out
+
+
+def add_memory_metrics(memory, row):
+    """Estimate traffic from loaded weights and active KV, without hardware counters."""
+    components = ("weights_gib", "kv_cache_gib", "recurrent_state_gib", "cuda_graphs_gib")
+    if all(key in memory for key in components):
+        row["other_overhead_gib"] = round(
+            row["peak_gpu_gib"] - sum(memory[key] for key in components), 6
+        )
+    if (
+        "weights_gib" in memory and "kv_cache_gib" in memory
+        and memory.get("kv_tokens") and row["decode_tps"]
+    ):
+        kv_gib = memory["kv_cache_gib"] * row["input_tokens"] / memory["kv_tokens"]
+        # Full weight residency overcounts text-only reads, so this proxy can exceed 100%.
+        bytes_per_token = (memory["weights_gib"] + kv_gib) * GIB
+        row["bandwidth_util_pct"] = round(
+            100 * row["decode_tps"] * bytes_per_token / (BANDWIDTH_GBS * GB), 1
+        )
 
 
 def summarize(runs, key):
@@ -150,6 +171,8 @@ def pct(values, q):
 
 
 def main():
+    import httpx
+
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--base-url", default="http://127.0.0.1:30000")
     p.add_argument("--label", required=True, help="configuration name, e.g. bf16")
@@ -167,7 +190,9 @@ def main():
     sampler = GpuSampler()
     client = httpx.Client()
     server = client.get(f"{base}/server_info", timeout=10).raise_for_status().json()
-    static_gb = sampler.used_gb()  # pools are preallocated, so idle usage = reservation
+    memory = dict(static_reservation_gib=round(sampler.used_gib(), 6))
+    if args.server_log:
+        memory.update(parse_server_log(args.server_log))
     sampler.thread.start()
 
     # Warm up kernels and CUDA graphs so the first timed run is not an outlier.
@@ -198,10 +223,11 @@ def main():
                 itl_p50_ms=round(1e3 * pct(itl, 50), 3),
                 itl_p95_ms=round(1e3 * pct(itl, 95), 3),
                 tokens_per_j=summarize(cold, "tokens_per_j"),
-                peak_gpu_gb=round(sampler.peak_gb(), 3),
+                peak_gpu_gib=round(sampler.peak_gib(), 6),
                 multi_token_chunks=sum(r["multi_token_chunks"] for r in cold),
             )
         )
+        add_memory_metrics(memory, rows[-1])
         print(json.dumps(rows[-1]), flush=True)
 
     e2e = []
@@ -210,16 +236,6 @@ def main():
         for _ in range(args.runs):
             flush(client, base)
             e2e.append(generate(client, base, context + tokens(1, QUESTION), args.e2e_new, sampler))
-
-    memory = dict(static_reservation_gb=round(static_gb, 3))
-    if args.server_log:
-        memory.update(parse_server_log(args.server_log))
-    for row in rows:  # % of the bandwidth ceiling: weights + KV read once per token
-        if "weights_gb" in memory and "kv_tokens" in memory and row["decode_tps"]:
-            kv = memory["kv_cache_gb"] / memory["kv_tokens"] * row["input_tokens"]
-            row["bandwidth_util_pct"] = round(
-                100 * row["decode_tps"] * (memory["weights_gb"] + kv) / BANDWIDTH_GBS, 1
-            )
 
     result = dict(
         label=args.label,
