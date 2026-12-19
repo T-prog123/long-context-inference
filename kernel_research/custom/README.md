@@ -154,3 +154,33 @@ The fixed configurations and stock kernels passed both layouts.
 | K5 tuned | 31.669 ms | 31.696 ms |
 | K6 stock | 270.34 µs | 274.43 µs |
 | K6 tuned | 264.19 µs | 272.38 µs |
+
+## SGLang integration
+
+K3 v2, K5 v1 and K7 v1 run inside the repository's SGLang checkout behind one
+environment variable, all or nothing. Unset or `0`, SGLang runs stock.
+
+```bash
+export HF_HOME=/path/to/hf_cache   # serve.sh defaults to /workspace/.hf_home
+LCI_CUSTOM_KERNELS=1 benchmarks/serve.sh intel-autoround   # custom kernels
+benchmarks/serve.sh intel-autoround                        # stock
+```
+
+The startup log prints `LCI custom kernels enabled` when the flag is on. The
+first start compiles the K3 CUDA sources with the venv's `nvcc`, so the GPU
+environment must be active. Only the AutoRound checkpoint was tested. With
+BF16 weights, K5 and K7 would apply and K3 would never match.
+
+### What changed
+
+| File | Change |
+|---|---|
+| [lci_custom_kernels.py](../../sglang/python/sglang/srt/layers/lci_custom_kernels.py) | New. Reads the flag, imports the kernels from `kernel_research/custom/`, and returns `None` for any input outside the measured shapes |
+| [marlin_utils.py](../../sglang/python/sglang/srt/layers/quantization/marlin_utils.py) | `apply_gptq_marlin_linear` tries K3 first for one-row, symmetric group-128 INT4 products of the five Qwen3.5-9B shapes |
+| [logits_processor.py](../../sglang/python/sglang/srt/layers/logits_processor.py) | The BF16 LM head tries K7 for a single 4,096-wide hidden state |
+| [flashinfer_backend.py](../../sglang/python/sglang/srt/layers/attention/flashinfer_backend.py) | Sets the existing `prefill_split_tile_size` to 24,576 pages, which FlashInfer's paged prefill plan already accepts |
+| [K3 v2 kernel.py](K3_int4_decode/v2/kernel.py), [K7 v1 kernel.py](K7_lm_head/v1/kernel.py) | New `forward()` functions that SGLang calls per layer. K3 caches one workspace per shape |
+
+Everything else falls back to stock, including prefill projections, K4 B/A
+decode, decode attention, multi-row inputs and the piecewise-graph Marlin path.
+Deterministic mode keeps its own split sizes. [End-to-end results](results.md#end-to-end-in-sglang).

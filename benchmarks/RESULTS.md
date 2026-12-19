@@ -115,6 +115,30 @@ The 4-bit checkpoints saved 7.32–9.38 GiB versus BF16 at 100K. AutoRound,
 cyankiwi AWQ and AxionML NVFP4 stayed below 16 GiB. AutoRound had the lowest
 peak, leaving about 733 MiB. None stayed below 16 billion bytes.
 
+### Memory ablation: intel-autoround launch settings
+
+Stock `serve.sh` settings, then one change at a time, then all changes combined.
+Each row is one 100K request (`perf.py --lengths 100000 --runs 1`), RTX 5090 at 575 W,
+2026-12-19. Memory is deterministic; the speed columns are single runs and only indicative.
+
+| Config | Change | KV | Rec. state | CUDA graphs | Other | **Peak** | Saved | Decode 100K (tok/s) | TTFT cold 100K (s) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Stock | – | 3.12 | 0.43 | 1.03 | 2.59 | **15.28** | – | 151.6 | 10.21 |
+| FP8 KV | `--kv-cache-dtype fp8_e4m3` | 1.56 | 0.43 | 1.03 | 2.59 | **13.72** | 1.56 | 176.3 | 11.41 |
+| No prefill graphs | `--disable-prefill-cuda-graph` | 3.12 | 0.43 | 0.10 | 2.95 | **14.71** | 0.57 | 151.6 | 10.36 |
+| 5 recurrent slots | `MAMBA_SLOTS=5` | 3.12 | 0.29 | 1.03 | 2.58 | **15.13** | 0.15 | 151.5 | 10.33 |
+| Chunk 2048 | `--chunked-prefill-size 2048` | 3.12 | 0.43 | 0.66 | 2.48 | **14.80** | 0.48 | 152.2 | 10.75 |
+| Combined | all four | 1.56 | 0.29 | 0.10 | 2.58 | **12.64** | 2.64 | 178.1 | 12.09 |
+
+- FP8 KV halves the KV cache exactly. It is the only change here that can affect answers (MCB pending).
+- Disabling prefill graphs frees 0.93 GiB of graphs, but eager prefill activations add 0.36 GiB to "other".
+- Chunk 2048 saves mostly through smaller prefill graphs (captured only up to 2,048 tokens), not activations.
+  Combined with no prefill graphs, it brings "other" back from 2.95 to 2.58 GiB.
+- SGLang needs 5 recurrent slots per request for this model; 3 slots refused to start
+  ("state cache is too small to serve any requests").
+- Individual savings sum to 2.76 GiB; combined saves 2.64 GiB.
+- Raw: `benchmarks/results/perf/20261219T21*-mem-*.json` and `benchmarks/results/server-mem-*.log` (git-ignored).
+
 ## Not yet measured
 
 - Startup and inference on a physical 16 GiB GPU, and performance at 150 W.
