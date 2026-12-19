@@ -3,7 +3,7 @@
 import torch
 
 
-def prepare(case):
+def prepare(case, *, with_inputs=False):
     from sgl_kernel.scalar_type import scalar_types
     from sglang.kernels.ops.gemm.gptq_marlin import gptq_marlin_gemm
     from sglang.srt.layers.quantization.marlin_utils import marlin_make_workspace
@@ -35,4 +35,6 @@ def prepare(case):
     def reference():
         return x.float() @ w_ref.float()
 
+    if with_inputs:
+        return invoke, reference, (x, packed, scales)
     return invoke, reference

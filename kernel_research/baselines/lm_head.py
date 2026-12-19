@@ -9,7 +9,7 @@ def reference_mm(x, weight, rows=8192):
     return torch.cat([lhs @ part.float().T for part in weight.split(rows)], dim=1)
 
 
-def prepare(case):
+def prepare(case, *, with_inputs=False):
     x = torch.randn(case["m"], case["k"], device="cuda", dtype=torch.bfloat16)
     w = torch.randn(case["n"], case["k"], device="cuda", dtype=torch.bfloat16)
 
@@ -17,4 +17,9 @@ def prepare(case):
         # Keep the transposed view: the original RHS strides are (1, 4096).
         return torch.matmul(x, w.T)
 
-    return invoke, lambda: reference_mm(x, w)
+    def reference():
+        return reference_mm(x, w)
+
+    if with_inputs:
+        return invoke, reference, (x, w)
+    return invoke, reference

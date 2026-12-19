@@ -1,0 +1,16 @@
+Kernel          Baseline          v1     Speedup
+------------------------------------------------
+K1              3,510.26    3,469.31      1.012×
+K2                 32.77       28.67      1.143×
+K3                 43.01       36.86      1.167×
+K4                 24.58        4.10      6.000×
+K5             34,739.20   31,757.34      1.094×
+K5 shuffled    34,953.21   31,794.48      1.099×
+K6                270.34      264.19      1.023×
+K6 shuffled       274.43      272.38      1.008×
+K7              1,282.05    1,212.80      1.057×
+
+we focus on K3 (~50% of decode time), K5 (up to 35% of prefill), 
+then k1 (up to 90% of prefill, but marlin already optimzied).
+
+note: K4 overlaps with K3, so further speedups will likely be throttled by K3.

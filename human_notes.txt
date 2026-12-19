@@ -416,6 +416,13 @@ LM head                               K7         K7
     ↓
 Logits
 
+
+Operation                         Precision             Kernels
+----------------------------------------------------------------------
+Quantized matrix multiplication   INT4 × BF16 → BF16    K1, K2, K3, K4
+Grouped-query attention           BF16 Q, K, V → BF16   K5, K6
+Dense matrix multiplication       BF16 × BF16 → BF16    K7
+
 TO DO AT END: add 100 BFCL test cases.
 
 next steps, on autoround:

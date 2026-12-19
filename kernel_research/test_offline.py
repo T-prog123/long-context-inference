@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from comparison_cases import all_cases, layout_cases, result_key
 from run_baselines import REFERENCE
 from utils.benchmark import check_run
 from utils.verification import (
@@ -41,6 +42,25 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(by_id["K1-1792x4096x24576"]["launches"], ["K1"] * 2)
         self.assertEqual(by_id["K6-100001"]["launches"], ["K6", "K6_merge"])
         self.assertEqual(by_id["K7-head"]["n"], 248320)
+
+    def test_v1_comparison_coverage(self):
+        cases = all_cases(self.ref)
+        by_id = {c["id"]: c for c in cases}
+        self.assertEqual(len(by_id), len(cases))
+        for original in self.ref["cases"]:
+            self.assertEqual(by_id[original["id"]], original)
+        self.assertEqual(collections.Counter(c["kernel"] for c in cases),
+                         dict(K1=10, K2=2, K3=5, K4=1, K5=25, K6=50, K7=1))
+        self.assertEqual({c["kv_len"] for c in cases if c["kernel"] == "K6"},
+                         set(range(4097, 4122)) | set(range(100001, 100026)))
+        self.assertEqual(by_id["K2-1792x4096x64"]["m"], 1792)
+        jobs = list(layout_cases(cases))
+        self.assertEqual(len(jobs), 169)
+        self.assertEqual(len(set(map(result_key, jobs))), len(jobs))
+        for case in cases:
+            layouts = {j.get("page_layout") for j in jobs if j["id"] == case["id"]}
+            self.assertEqual(layouts, {"non-shuffled", "shuffled"}
+                             if case["kernel"] in ("K5", "K6") else {None})
 
     def test_launch_accounting(self):
         # Each grouped sample must account for exactly its original GPU launches.
@@ -104,6 +124,23 @@ class TraceTests(unittest.TestCase):
 
 @unittest.skipIf(torch is None, "optional CPU PyTorch tests")
 class TestNumerics(unittest.TestCase):
+    def test_shuffled_kv_preserves_logical_tokens(self):
+        from baselines.flashinfer_attention import page_ids
+
+        torch.manual_seed(42)
+        k = torch.arange(24).reshape(12, 2, 1)
+        v = k + 100
+        seq = page_ids(k, v, 10, "non-shuffled")
+        self.assertEqual(seq.tolist(), list(range(1, 11)))
+        pools = (k.clone(), v.clone())
+        ids = page_ids(*pools, 10, "shuffled")
+        self.assertEqual(ids.dtype, torch.int32)
+        self.assertFalse(torch.equal(ids, seq))
+        self.assertTrue(torch.equal(ids.sort().values, seq))
+        for actual, original in zip(pools, (k, v)):
+            torch.testing.assert_close(actual[ids], original[seq])
+            torch.testing.assert_close(actual[[0, 11]], original[[0, 11]])
+
     def test_attention_prefill_and_decode(self):
         from baselines.flashinfer_attention import reference_attention
 

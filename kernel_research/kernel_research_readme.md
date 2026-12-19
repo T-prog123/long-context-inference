@@ -6,9 +6,11 @@ synthetic inputs. No checkpoint, evaluation dataset, HTTP server or model
 download is needed. The GPU environment must already contain the libraries
 and CUDA tooling described below.
 
-**Status** — the original traces and source identify the launch sequences.
-The reference manifest and CPU checks are verified. The isolated GPU calls
-still need their first remote run. No custom kernels have been benchmarked.
+**Status** — All 43 baseline cases passed launch identity and numerical
+checks on the RTX 5090. The [seven-operation comparison](custom/README.md)
+adds K2 and K4, expands the pooled decode lengths, and tests 94 shapes
+against stock, including both attention layouts. Run it from the
+repository root with `python kernel_research/compare.py` in the GPU environment.
 
 ## Quick start
 
@@ -113,7 +115,7 @@ Use `--source PATH` for another location containing `ctx4k/` and `ctx100k/`.
 The extractor is specific to this workload. Only `--write` replaces the
 manifest. Do not regenerate it from an isolated run to silence a mismatch.
 
-**Next step** — verify all five families on the reference host. If identity
+**Troubleshooting** — If identity
 fails, inspect `observed` and `identity_errors` in the report, compare versions
 and rerun that case with `--keep-traces`. Empty kernel lists can indicate
 a CUPTI or CUDA graph tracing issue. Retain the original evidence. Put future

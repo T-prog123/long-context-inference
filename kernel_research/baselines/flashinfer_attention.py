@@ -39,7 +39,20 @@ def reference_attention(q, k, v, indices, chunk=32):
     return output
 
 
-def prepare(case):
+def page_ids(k, v, length, layout):
+    """Place the same logical KV sequence in sequential or permuted slots."""
+    ids = torch.arange(1, length + 1, device=k.device, dtype=torch.int32)
+    if layout == "shuffled":
+        ids = ids[torch.randperm(length, device=k.device)]
+        slots = ids.long()
+        for pool in (k, v):
+            pool.index_copy_(0, slots, pool[1:length + 1].clone())
+    elif layout != "non-shuffled":
+        raise ValueError(f"Unknown KV page layout: {layout}")
+    return ids
+
+
+def prepare(case, *, with_inputs=False):
     import flashinfer
 
     nq, length = case["q_len"], case["kv_len"]
@@ -49,8 +62,8 @@ def prepare(case):
     v = torch.randn_like(k)
     space = torch.empty(384 * 1024**2, device="cuda", dtype=torch.uint8)
     ptr = torch.tensor([0, length], device="cuda", dtype=torch.int32)
-    # SGLang reserves slot zero. Reproduce page size 1 with a sequential map.
-    ids = torch.arange(1, length + 1, device="cuda", dtype=torch.int32)
+    # SGLang reserves slot zero. Each page contains one token.
+    ids = page_ids(k, v, length, case.get("page_layout", "non-shuffled"))
     last = torch.ones(1, device="cuda", dtype=torch.int32)
     plan = (ptr, ids, last, Q_HEADS, KV_HEADS, DIM, 1)
     if case["kernel"] == "K5":
@@ -73,4 +86,9 @@ def prepare(case):
         # 3D K and V tensors to [capacity+1, 1, 4, 256] without copying.
         return wrapper.forward(q, (k, v), sm_scale=DIM ** -0.5, logits_soft_cap=0.0, **options)
 
-    return invoke, lambda: reference_attention(q, k, v, ids)
+    def reference():
+        return reference_attention(q, k, v, ids)
+
+    if with_inputs:
+        return invoke, reference, (q, k, v, ids)
+    return invoke, reference
