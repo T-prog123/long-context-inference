@@ -29,3 +29,13 @@ def candidates(x, w):
             _head[(len(w) // rows,)](x, w, y, rows, width, num_warps=warps)
             return y
         yield f"head-{rows}x{width}-w{warps}", invoke
+
+
+def forward(x, w, out=None):
+    """Logits for one BF16 hidden state, the PICK configuration. out may be preallocated."""
+    if (x.shape != (1, 4096) or w.ndim != 2 or w.shape[1] != 4096 or x.dtype != w.dtype
+            or not (x.is_contiguous() and w.is_contiguous())):
+        raise ValueError("Expected one contiguous 4096-wide hidden state and [V, 4096] weight")
+    y = torch.empty((1, len(w)), device=x.device, dtype=x.dtype) if out is None else out
+    _head[(len(w),)](x, w, y, 1, 4096, num_warps=4)
+    return y

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Optional
 import numpy
 import torch
 
+from sglang.srt.layers import lci_custom_kernels
+
 from sglang.srt.layers.quantization.utils import (
     get_scalar_types,
     pack_cols,
@@ -554,7 +556,23 @@ def apply_gptq_marlin_linear(
     )
 
     forward_context = get_tc_piecewise_forward_context()
+    output = None
     if forward_context is None:
+        output = lci_custom_kernels.k3_marlin_decode(
+            reshaped_x,
+            weight,
+            weight_scale,
+            size_k=input_size_per_partition,
+            size_n=output_size_per_partition,
+            wtype_id=wtype.id,
+            weight_zp=weight_zp,
+            g_idx=g_idx,
+            is_k_full=is_k_full,
+            bias=bias,
+        )
+    if output is not None:
+        pass
+    elif forward_context is None:
         output = gptq_marlin_gemm(
             reshaped_x,
             None,

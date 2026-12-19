@@ -4,7 +4,61 @@ All versions run on the same RTX 5090 with the same synthetic inputs.
 Speedup is stock time divided by version time, so values above 1 are faster.
 Kernels without a newer version keep their previous one.
 
-## Summary
+## End to end in SGLang
+
+`LCI_CUSTOM_KERNELS=1` enables K3 v2, K5 v1 and K7 v1 together in the
+server. See [the hook module](../../sglang/python/sglang/srt/layers/lci_custom_kernels.py).
+Unset, SGLang runs stock. Both rows below use the Intel AutoRound checkpoint,
+`benchmarks/serve.sh intel-autoround`, the same VM and a 575 W limit. The older
+[RESULTS.md](../../benchmarks/RESULTS.md) runs used 450 W and are not comparable.
+Run on 2026-12-19 with `mcb.py run` and `perf.py` defaults: five runs per
+length, 500 generated tokens, medians.
+
+### Speed
+
+| Metric | Stock | Custom kernels | Change |
+|---|---:|---:|---:|
+| Decode 4K (tok/s) | 215.8 | 230.2 | **+6.7%** |
+| Decode 32K | 190.5 | 201.5 | +5.8% |
+| Decode 64K | 168.9 | 177.7 | +5.2% |
+| Decode 100K | 151.6 | 158.7 | **+4.7%** |
+| ITL p50 4K (ms) | 4.63 | 4.33 | -6.5% |
+| ITL p50 100K (ms) | 6.58 | 6.30 | -4.3% |
+| TTFT cold 4K (s) | 0.288 | 0.288 | 0.0% |
+| TTFT cold 32K | 2.620 | 2.625 | +0.2% |
+| TTFT cold 64K | 6.022 | 5.946 | -1.3% |
+| TTFT cold 100K | 10.477 | 10.206 | **-2.6%** |
+| E2E 32K in + 300 out (s) | 4.186 | 4.098 | -2.1% |
+| Peak GPU memory at 100K (GiB) | 15.281 | 15.283 | +0.002 |
+
+### Quality
+
+| Benchmark | Stock | Custom kernels |
+|---|---:|---:|
+| Single needle 4K / 32K / 64K / 100K | 20 / 20 / 20 / 20 | 20 / 20 / 20 / 20 |
+| GSM8K | 144/150 (96.00%) | 145/150 (96.67%) |
+
+One GSM8K question is 0.67 points, so the difference is within noise.
+
+### Kernel time inside the server
+
+Summed CUDA kernel time from profiler traces of the same two servers
+(`runs/profile_model.sh` scenarios). Concurrent kernels count twice, so
+these ratios exceed the wall-clock gains above.
+
+| Phase | Stock | Custom | Speedup |
+|---|---:|---:|---:|
+| Decode 4K, per token | 4.98 ms | 4.30 ms | 1.157× |
+| Decode 100K, per token | 6.97 ms | 6.28 ms | 1.109× |
+| Prefill 4K | 271 ms | 271 ms | 1.000× |
+| Prefill 100K | 10.05 s | 9.87 s | 1.019× |
+
+The traces confirm each custom kernel ran: the K3 GEMV and v1 Marlin grids
+in every decode step, the K7 Triton head, and split FlashInfer prefill with
+merges above 24,576 KV tokens. Raw runs are under the Git-ignored
+`benchmarks/results/` and `profiling/traces/`.
+
+## Isolated kernel summary
 
 | Kernel | Shapes | v1 vs stock | v2 vs stock | v2 vs v1 |
 |---|---:|---:|---:|---:|

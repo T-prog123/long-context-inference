@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Callable, List, Optional, Union
 
 import torch
 
+from sglang.srt.layers import lci_custom_kernels
+
 from sglang.kernels.kernel_api_logging import debug_kernel_api
 from sglang.kernels.ops.attention.kv_indices import spec_kv_index_token_blocks
 from sglang.kernels.ops.attention.utils import (
@@ -490,6 +492,9 @@ class FlashInferAttnBackend(AttentionBackend):
             )
             self.disable_cuda_graph_kv_split = True
             envs.SGLANG_FLASHINFER_WORKSPACE_SIZE.set(2048 * 1024 * 1024)
+        elif lci_custom_kernels.ENABLED:
+            # K5 v1: split long paged-prefill KV ranges, measured on the RTX 5090.
+            self.prefill_split_tile_size = lci_custom_kernels.K5_PREFILL_SPLIT_SIZE
 
         self.use_paged = envs.SGLANG_FLASHINFER_USE_PAGED.get()
         # Read by prefill_cp_unsupported_reason; the CP strategy owns the check.

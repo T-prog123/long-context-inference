@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Un
 
 import numpy as np
 import torch
+
+from sglang.srt.layers import lci_custom_kernels
 from torch import nn
 
 from sglang.kernels.ops.activation.softcap import (
@@ -1914,7 +1916,13 @@ class LogitsProcessor(nn.Module):
                 logits = tgemm.mm(hidden_states, lm_head.weight)
             else:
                 lhs = hidden_states.to(lm_head.weight.dtype)
-                if out is not None and out.dtype == lm_head.weight.dtype:
+                same_dtype_out = out is not None and out.dtype == lm_head.weight.dtype
+                logits = lci_custom_kernels.k7_lm_head(
+                    lhs, lm_head.weight, out=out if same_dtype_out else None
+                )
+                if logits is not None:
+                    pass
+                elif same_dtype_out:
                     logits = torch.matmul(lhs, lm_head.weight.T, out=out)
                 else:
                     logits = torch.matmul(lhs, lm_head.weight.T)
