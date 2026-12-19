@@ -69,12 +69,30 @@ priority kernels at or near the limit of this GPU:
 | K1 | Tensor cores | 47% hmma pipe | 47% | 46% for a cuBLAS BF16 GEMM |
 | K5 at 98,304 KV | Tensor cores | 39% | 45% (v1) | 46% |
 | K3 | DRAM | — | ≈1,720 GB/s incremental | 1,792 GB/s theoretical |
+| K7 | DRAM | 91% of DRAM peak | 96.5% (v1) | 100% |
 
 GeForce Blackwell runs BF16 MMA with FP32 accumulation at half the counter's
 peak, so about 46% is the practical ceiling. K3 also pays about 2–3 µs per call
 for latency, ramp-up and the final reduction. Hiding that requires
 overlapping consecutive kernels in the model, which this isolated benchmark
 does not measure.
+
+### Why the versions are faster
+
+- **K3.** Stock runs one 256-thread Marlin block per SM with a tile meant
+  for at least 8 rows. v1 uses narrower 64-column tiles and sizes the grid
+  to the output width, 128–384 blocks, which keeps more memory requests in
+  flight. DRAM use rises from 44% to 54% on 4,096 × 4,096 and from 83% to
+  87% on 4,096 × 24,576. The v2 GEMV skips the tensor-core path for the
+  single row and issues all of its weight loads before any arithmetic.
+- **K5.** Stock launches 1,024 blocks at two per SM, 3.01 waves on 170 SMs,
+  and the last partial wave leaves most SMs idle. v1 splits each KV range
+  into 24,576-page segments, giving 4,096 smaller blocks over 12.05 waves,
+  then merges the partial results in 92 µs. The split only applies above
+  24,576 KV tokens.
+- **K7.** cuBLAS reaches 91% of DRAM peak on the 2 GB vocabulary weight. The
+  Triton kernel gives each vocabulary row four warps with evict-first loads
+  and reaches 96.5%.
 
 ## v1
 
