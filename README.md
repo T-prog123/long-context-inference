@@ -4,31 +4,39 @@
 
 ## 1. Overview
 
-How much of a 100,000-token document can a single user keep on the GPU while leaving room for other applications? This project studies **Qwen3.5-9B in SGLang** on an RTX 5090, targeting a 16 GiB inference budget and answers of 200–500 tokens.
+At 100,000 input tokens, the optimized **Qwen3.5-9B** stack in SGLang used **12.65 GiB** of GPU memory on an RTX 5090, 49% less than BF16, and fit up to 261,000 input tokens plus 500 outputs in 15.14 GiB.
 
-Three experiments capture the main trade-offs at a 575 W power limit.
+Requests finished **1.2–2.3× faster end-to-end** than BF16: 2.3× at 4K, 1.4× at 32K (measured) and 1.2× at 100K, for a 500-token answer (300 at 32K). The gain comes from decode, which rose from 81.4 to 191.1 tokens/s at 100K. Prefill did not speed up: cold time to first token (TTFT) at 100K was 10.31 s for BF16 and 11.07 s for the final stack, so the speedup shrinks as the prompt grows.
 
-- **Kernel changes** raised decode throughput from 151.6 to 158.7 tokens/s at 100K and cut cold time to first token (TTFT) from 10.48 to 10.21 s with BF16 KV.
-- **Smaller runtime allocations and FP8 KV** reduced peak memory from 15.28 to 12.64 GiB at 100K with stock kernels. Decode reached 176.4 tokens/s, but cold TTFT rose to 12.12 s.
-- **Longer context** with the same memory settings and a larger KV pool reached 261,000 input tokens plus 500 output tokens at 15.14 GiB. Accuracy at this length is unknown.
+BF16 and the final stack both retrieved 20/20 needles at each of 32K and 100K. They answered 89 and 91 of the same 100 tool-calling items correctly, respectively.
 
-The [main comparison](#3-main-results) measures BF16, stock INT4 and the combined stack in a separate run on one host.
+**Findings.**
+
+1. Choosing an existing INT4 checkpoint solved most of the memory problem: weights fell from 17.62 to 8.11 GiB with quality intact.
+2. Configuration recovered the rest and sped up decode: FP8 KV, five recurrent slots and smaller prefill allocations took stock INT4 from 15.32 to 12.65 GiB at 100K.
+3. Custom kernels gained only a few percent. On CUDA, SGLang's Marlin and FlashInfer paths are already well optimized, and three of seven candidates were worth enabling.
 
 ## 2. Experimental setup
 
-### Hardware and software
+### Hardware
 
-All experiments used one NVIDIA GeForce RTX 5090 (SM120, 32 GiB, 1,792 GB/s theoretical bandwidth), batch size one and one active request. Compare timings within each experiment.
+All experiments used one NVIDIA GeForce RTX 5090 (SM120, 32 GiB, 1,792 GB/s theoretical bandwidth), batch size one and one active request. The main comparison, the checkpoint survey and profiling, and the kernel and memory experiments were separate campaigns, so compare timings only within one campaign.
 
-| | Checkpoint selection and initial profiling | Kernel and memory experiments |
-|---|---|---|
-| GPU power limit | 450 W | 575 W |
-| NVIDIA driver | 610.57.04 | 580.95.05 |
-| Python | 3.12.3 | 3.12.16 |
-| PyTorch | 2.15.0+cu134 | 2.15.0+cu134 |
-| CUDA toolkit | 13.3 | 13.4 |
-| SGLang | Source tree `fc793a54fd70` | Same base with [opt-in hooks](sglang/python/sglang/srt/layers/lci_custom_kernels.py) |
-| Kernel libraries | FlashInfer 0.7.7 pinned | FlashInfer 0.7.7, Triton 3.9.0 |
+### Runtime versions
+
+Versions for the main comparison in section 3. The earlier campaigns used other driver and CUDA releases of the same stack.
+
+| Component | Version |
+|---|---|
+| SGLang | Vendored source tree `b754633af41d`, with [opt-in kernel hooks](sglang/python/sglang/srt/layers/lci_custom_kernels.py) |
+| PyTorch | 2.15.0+cu134 |
+| CUDA toolkit | 13.2 |
+| FlashInfer · Triton | 0.7.7 · 3.9.0 |
+| Python | 3.12.3 |
+| NVIDIA driver | 595.112.07 |
+| Evaluation | `sgl-eval` 0.1.3 |
+
+### Serving configuration
 
 The [server launcher](benchmarks/serve.sh) pins each checkpoint revision. The reference launch sets a 102,400-token window and KV pool, eight recurrent-state slots and a static memory fraction of 0.80. “Stock” means the standard SGLang kernel paths with these explicit serving limits. The limits keep the allocation comparable across checkpoints.
 
@@ -44,7 +52,7 @@ The [server launcher](benchmarks/serve.sh) pins each checkpoint revision. The re
 
 **BF16** is the original model and accuracy reference. **Stock INT4** is Intel AutoRound with BF16 KV. The **final stack** combines AutoRound with the K3, K5 and K7 changes, five recurrent slots, 2,048-token prefill chunks, prefill graphs disabled and FP8 E4M3 KV.
 
-All three columns come from the same 20 December 2026 desktop run with the host power limit unchanged. The RTX 5090 ran driver 595.112.07, CUDA toolkit 13.2, Python 3.12.3, PyTorch 2.15.0+cu134, FlashInfer 0.7.7 and Triton 3.9.0. The server used SGLang source tree `b754633af41d`. The table in section 2 describes the earlier experiments.
+All three configurations ran on the same host on 20 December 2026. Compared with stock INT4 at 100K, the final stack decoded **24% faster** and saved **2.67 GiB**, but cold TTFT increased by 0.83 s. Both completed the 32K + 300 request in 4.12 s.
 
 | Metric | Measurement order or units | BF16 | Stock INT4 | Final stack |
 |---|---|---:|---:|---:|
@@ -64,7 +72,19 @@ All three columns come from the same 20 December 2026 desktop run with the host 
 | Invalid tool names | % of items | 0% | 0% | 0% |
 | Malformed arguments | % of items | 1% | 0% | 0% |
 
-One retrieval miss changes a score by five percentage points. The capacity probes ran once each. Stock INT4 peaked at 15.88 GiB for 120,000 inputs and the final stack at 15.14 GiB for 261,000 inputs. These lengths are lower bounds on capacity. Retrieval testing stopped at 100K.
+One retrieval miss changes a score by five percentage points. The [capacity probes](#45-extended-context) establish lower bounds on usable input length. Retrieval testing stopped at 100K.
+
+### End-to-end speed
+
+Only the 32K + 300 request was timed end-to-end. The other rows estimate total time as cold TTFT + 499 / decode rate for a 500-token answer.
+
+| Request | BF16 | Stock INT4 | Final stack | Final vs BF16 |
+|---|---:|---:|---:|---:|
+| 4K + 500 out (estimate) | 5.45 s | 2.55 s | 2.38 s | 2.3× |
+| 32K + 300 out (measured) | 5.89 s | 4.12 s | 4.12 s | 1.4× |
+| 100K + 500 out (estimate) | 16.44 s | 13.48 s | 13.68 s | 1.2× |
+
+At 100K the final stack adds 0.83 s of cold prefill over stock INT4 and saves 1.25 ms per generated token, so it finishes first beyond about 660 output tokens. With the document already cached, the TTFT gap is 24 ms and the break-even falls to about 20 tokens. Against BF16, the final stack finishes first beyond about 110 tokens.
 
 ### Tool-call scoring
 
@@ -77,6 +97,8 @@ This is a local strict score on BFCL inputs. A correct answer requires exactly o
 - Missing, multiple and truncated calls fail accuracy and have separate counters. Error flags can overlap. Scoring uses the API's parsed calls. A failed HTTP request interrupts the run.
 
 ### Computing the ceiling
+
+Decode is bandwidth-bound: each new token re-reads every active weight and the KV cache. Prefill is compute-bound: the whole prompt runs at once and reuses each weight across many tokens.
 
 Only eight of the 32 blocks store full attention history. The other 24 maintain recurrent state per slot. Each retained token needs `2 × 8 × 4 × 256` elements for keys and values across the full-attention layers. That is 32 KiB in BF16 or 16 KiB in FP8.
 
@@ -91,11 +113,20 @@ share (%)    = 100 × measured tokens/s / ceiling
 
 At 100K, stock INT4 reads an estimated 8.88 GB per token, giving 201.8 tokens/s at peak bandwidth. This model excludes the vision encoder, full embedding-table reads, recurrent updates and intermediate traffic. The older `bandwidth_util_pct` field in `perf.py` counts all resident weights and can exceed 100%. The table above uses the active-weight calculation.
 
+For prefill, counting two FLOPs per multiply-add over the same weights `P` and an `N`-token prompt:
+
+```text
+FLOPs      = 2 × P × N + 2 × 8 × 4,096 × N × (N + 1)    (projections + causal attention)
+ideal time = FLOPs / 209.5 TFLOP/s                       (dense BF16)
+```
+
+The attention term is 32% of the work at 100K, and the ideal 100K prefill is 9.73 s. All three configurations measured 10.24–11.07 s. The INT4 checkpoints are W4A16: weights are stored in 4 bits but multiplied in BF16, so quantization leaves prefill compute unchanged. Only FP4 arithmetic changes it, which is why the NVFP4 checkpoint nearly halved cold TTFT in [section 4.1](#41-checkpoint-selection). The model omits softmax, recurrent updates and serving overhead, so treat it as a rough bound.
+
 ## 4. Optimization experiments
 
 ### 4.1 Checkpoint selection
 
-All five checkpoints used BF16 KV at **450 W**. Memory, decode and cold TTFT below refer to 100K input tokens. Each checkpoint retrieved 20/20 needles at each of the four lengths.
+All five checkpoints used BF16 KV. Memory, decode and cold TTFT below refer to 100K input tokens. Each checkpoint retrieved 20/20 needles at each of the four lengths.
 
 | Checkpoint | Revision | Peak GiB | Decode tokens/s | Cold TTFT (s) | GSM8K correct | Decode tokens/J at 100K |
 |---|---|---:|---:|---:|---:|---:|
@@ -109,7 +140,7 @@ AutoRound had the lowest peak and missed two more math questions than BF16. NVFP
 
 ### 4.2 Profiling
 
-The [450 W AutoRound traces](kernel_research/reference/profiling_results.md) separate work that grows with context from work that stays nearly constant.
+The [AutoRound traces](kernel_research/reference/profiling_results.md) separate work that grows with context from work that stays nearly constant.
 
 | Operation | 4K | 100K |
 |---|---:|---:|
@@ -135,11 +166,11 @@ The [isolated comparisons](kernel_research/custom/results.md) cover 94 shapes an
 | K6 | FlashInfer decode partition tuning | 1.014× | No |
 | K7 | [Triton vocabulary projection](kernel_research/custom/K7_lm_head/v1/kernel.py) | 1.056× | Yes |
 
-K3 weights each shape by calls per generated token. Other rows use geometric means across shapes with sequential pages for attention. K4 overlapped K3 almost completely, limiting its potential wall-clock benefit. The server enables K3, K5 and K7 together. At 575 W, the joint changes reduced 32K + 300 latency from 4.186 to 4.098 s and increased 4K decode from 215.8 to 230.2 tokens/s.
+K3 weights each shape by calls per generated token. Other rows use geometric means across shapes with sequential pages for attention. K4 overlapped K3 almost completely, limiting its potential wall-clock benefit. The server enables K3, K5 and K7 together. In the kernel experiments, the joint changes reduced 32K + 300 latency from 4.186 to 4.098 s and increased 4K decode from 215.8 to 230.2 tokens/s.
 
 ### 4.4 Runtime and KV cache ablations
 
-The rows through B use the earlier **575 W** AutoRound experiment. The final row comes from the separate run in section 3 and should be compared with the stock INT4 column there. The single-run tests isolate memory savings. Their timings are indicative. The five-run rows report medians for speed and latency. These are independent comparisons, so the gains cannot be added.
+The rows through B use the earlier AutoRound memory experiment. The final row comes from the separate run in section 3 and should be compared with the stock INT4 column there. The single-run tests isolate memory savings. Their timings are indicative. The five-run rows report medians for speed and latency. These are independent comparisons, so the gains cannot be added.
 
 | Change from stock at 100K | Runs | Peak GiB | Decode tokens/s | Cold TTFT (s) |
 |---|---:|---:|---:|---:|
@@ -156,11 +187,11 @@ The rows through B use the earlier **575 W** AutoRound experiment. The final row
 
 With INT4 weights fixed, B reduced the 102,400-slot cache from 3.125 to 1.5625 GiB. The [memory breakdown](benchmarks/RESULTS.md#memory-ablation-intel-autoround-launch-settings) shows why savings overlap. Smaller chunks and disabling prefill graphs both affect graph memory. Three recurrent slots prevented startup.
 
-For a cold 100K prompt and 500 outputs, `TTFT + 499 / decode rate` estimates **13.77 s for stock and 14.95 s for B**. Faster decode recovers only 0.46 s of the 1.64 s cold TTFT penalty. With a cached prefix the TTFT difference falls to 31 ms.
-
 ### 4.5 Extended context
 
-With B and a 262,144-slot pool, **261,000 input tokens plus 500 outputs** ran at 136.1 tokens/s, with 55.1 s cold TTFT and 0.15 s cached TTFT (three-run medians). Peak memory was 15.14 GiB, within 16 GiB but above 16 billion bytes. This was a capacity test with stock kernels. Retrieval was tested only through 100K.
+In the main comparison, stock INT4 handled 120,000 input tokens at 15.88 GiB and the final stack handled **261,000 at 15.14 GiB**. Each probe ran once and generated 500 tokens. Both fit within 16 GiB and exceeded 16 billion bytes.
+
+The earlier memory experiment used configuration B with stock kernels and a 262,144-slot pool. At 261,000 input tokens it also peaked at 15.14 GiB. Three-run medians were 136.1 tokens/s, 55.1 s cold TTFT and 0.15 s cached TTFT.
 
 ## 5. Reproducing the results
 
@@ -172,7 +203,7 @@ On a prepared Linux RTX 5090 host with port 30000 free, run from the repository 
 bash runs/benchmark.sh
 ```
 
-The [runner](runs/benchmark.sh) starts one server at a time for BF16, stock AutoRound and the final stack. Each runs the 100 tool items, the standard performance suite and only the 32K and 100K retrieval rows. It enables SGLang's `qwen3_coder` tool parser and leaves the GPU power limit unchanged. Keep the hardware and power limit fixed throughout.
+The [runner](runs/benchmark.sh) starts one server at a time for BF16, stock AutoRound and the final stack. Each runs the 100 tool items, the standard performance suite and only the 32K and 100K retrieval rows. It enables SGLang's `qwen3_coder` tool parser. Keep the hardware fixed throughout.
 
 Each run prints its directory under `benchmarks/results/comparison-*/`. For each configuration, read `tools/summary.json` (including accuracy change vs BF16), `perf/*.json` and `retrieval/*/summary.json`. Inspect `server.log`, `server.json` and `tools/predictions.jsonl` for details. Use the [active-weight formula](#computing-the-ceiling) for the ceiling row.
 
@@ -259,11 +290,12 @@ The [integration module](sglang/python/sglang/srt/layers/lci_custom_kernels.py) 
 
 ## 7. Limitations
 
-- **Laptop validation.** No 150 W profile or physical 16 GiB laptop run was performed. The desktop measurements exclude OS and application pressure on shared memory. The 100K configuration B peak fits both 16 GiB and 16 decimal GB.
+- **Laptop validation.** No run used a laptop power limit or a physical 16 GiB laptop. The final stack's 12.65 GiB peak at 100K fits both budget definitions, but the desktop measurements exclude OS and application pressure on shared memory.
 - **Memory accounting.** Sampling excludes loading and can miss brief peaks. Runtime overhead includes allocations left over after subtracting logged components. The bandwidth calculation estimates traffic.
 - **Workload and quality.** Synthetic token IDs control request length. A single-needle test with 20 items per length gives limited evidence about multi-document reasoning. The 100-item single-turn tool test uses local grading and is not an official BFCL leaderboard score.
 - **Attribution.** The three integrated changes share one switch. The server comparison measures their combined effect. Individual memory experiments used one request each.
-- **Portability.** Kernel shapes, launch geometry and cache behavior were tuned on an RTX 5090. Performance on integrated GPUs and Apple Silicon is unknown.
+- **Portability.** Memory arithmetic transfers to other hardware, less what the OS and applications take from shared memory. Quality transfers only where the runtime supports the same INT4 weight and FP8 E4M3 KV formats. MLX, for example, quantizes the KV cache to integers, so a conversion needs re-testing. Speed transfers least: the kernels were tuned on an RTX 5090, and the bandwidth model gives only a rough estimate for integrated GPUs and Apple Silicon.
+- **Model coverage.** Only Qwen3.5-9B was tested. Other 8–14B models, such as Gemma 4 12B, are untested.
 
 ## 8. Dependencies and licenses
 
@@ -294,4 +326,4 @@ The links point to publisher model cards. Exact snapshot hashes are in [serve.sh
 | [HTTPX](https://github.com/encode/httpx), [Jinja2](https://github.com/pallets/jinja), [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) | BSD-3-Clause |
 | [NVIDIA CUDA toolkit and libraries](https://docs.nvidia.com/cuda/eula/), driver and profiling tools | NVIDIA terms apply separately |
 
-The [client requirements](benchmarks/requirements.txt) and [SGLang build metadata](sglang/python/pyproject.toml) list package requirements. The run archive includes package versions and available license metadata for both Python environments in `setup/*-packages.tsv`.
+The [client requirements](benchmarks/requirements.txt) and [SGLang build metadata](sglang/python/pyproject.toml) list package requirements. [Section 2](#runtime-versions) lists the runtime versions used for the main comparison.

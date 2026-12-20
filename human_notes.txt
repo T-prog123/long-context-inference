@@ -465,6 +465,42 @@ next steps, on autoround:
  Section V: the launch flags of the sglang to furhter 
  optimize (flag benchmakrs)
  Section VI: ccl and further steps
+
+
+ Slide 2:
+
+ the problem. 100k + 16 Gib. We must use a 8 - 14 parameter models. 
+
+ 3 main metrics: memory usage, speed, and quality. Memory, given the 100k 
+ token framing, is the most consequential metric, even more if we consider
+ we need to preserve quality
+
+ slide 3: end results
+ we go for qwen 3.5 9b, and by the end, we have: present teh current 4 restults.
+
+ Remove "the net effect  " and "the cost" sections
+
+ slide 4: title: "Baseline model selection". prehpas write ' we selct the model
+ because it uses less memory"? it is impleid in the slide, but explicit?
+ Otherwise, good. 
+
+ slide 5: do both a prefill and decode celing analysis, saying that one is compute
+ and one is bandwith bound. Might need to do the prefill section from 0
+
+ slide 6: the relly important part to me is emphasing: by selecting a good
+ pre-exisitn checkpoint, we can save a ton of memory. Perhaps we could also add 
+ an emphasis on the pure weights of the baseline vs auto round qwen, to further
+ drive this point home?
+
+ Slide 7: don't undestand. so we'll come back to it later
+
+ slide 8: good, perhaps add an aditional slide to explain where they interven 
+ in the model (easy to udnerstand!) and make the "what we found to make them faster"
+ explanation also a bit easier
+
+ slide 9: very good.
+
+ afetwards:not sure what we are going on about. 
          
 
 

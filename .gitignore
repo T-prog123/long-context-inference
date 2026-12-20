@@ -9,3 +9,6 @@ __pycache__/
 
 # Profiler traces (large)
 /profiling/traces/
+
+# Presentation deck and its build script (local only)
+/slides/
