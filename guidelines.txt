@@ -1,375 +1,146 @@
-PROJECT: EFFICIENT LONG-CONTEXT LLM INFERENCE
+LONG-CONTEXT INFERENCE: GUIDE FOR AGENTS
+========================================
 
-For the remaining benchmark work, read section 12 first. It records
-the final scope agreed on 20 December 2026.
-
-Reporting convention for this implementation
-We interpret the brief's 16 GB hardware budget as 16 GiB (17,179,869,184
-bytes). GPU memory uses GiB, bandwidth uses decimal GB/s and disk sizes
-use decimal GB. The original budget wording is retained below.
-
-1. OBJECTIVE
-============
-
-Build a high-performance, memory-efficient inference stack for
-running a dense LLM on resource-constrained consumer hardware.
-
-The objective is to support at least 100K tokens of context within
-a 16 GB memory budget while:
-
-- Maximizing single-stream decoding throughput.
-- Minimizing time to first token and end-to-end latency.
-- Minimizing memory consumption and energy consumption.
-- Preserving model quality relative to a full-precision reference.
-- Limiting performance degradation as context length increases.
-
-The focus is on inference systems engineering, hardware utilization,
-memory management and custom GPU kernels.
+Read this first. It says what the project is, where it stands, where
+things live and what to avoid. README.md holds the results; this file
+holds the context you need to work on them.
 
 
-2. EXPERIMENTAL SETUP
-=====================
+1. THE TASK
+===========
 
-Model:
-- Qwen3.5-9B.
-- Dense architecture with hybrid attention.
-- The same underlying model must be used across all experiments.
+Run Qwen3.5-9B with at least 100K tokens of context inside a 16 GB
+memory budget, on SGLang, for a single user (batch size 1). Optimize, in
+order of importance:
 
-Runtime:
-- SGLang, extended with custom optimizations where appropriate.
+- Memory: weights + KV cache + recurrent state + runtime must fit.
+- Speed: decode tokens/s, time to first token (TTFT), end-to-end latency.
+- Quality: stay close to the BF16 model.
+- Energy: tokens per joule.
 
-Hardware:
-- Single NVIDIA GPU.
-- Unrestricted hardware configuration for general benchmarking.
-- Constrained configuration with a 16 GB inference memory budget
-  and approximately 150 W GPU power limit, where supported.
-- The memory budget includes weights, KV cache, recurrent states,
-  activations and runtime overhead.
+The brief also asked for: a theoretical ceiling analysis, at least one
+custom CUDA or Triton kernel motivated by profiling, isolated and
+end-to-end kernel measurements, incremental ablations, a portability
+discussion (Apple Silicon, Intel/AMD integrated GPUs), and honest
+reporting of failures. Deliverables: a README with result tables,
+hardware, runtime versions and licenses, and a write-up of at most
+3 pages.
 
-Workload:
-- Single user, single concurrent request, batch size 1.
-- No distributed inference or multi-user serving requirements.
-
-Efficiency workload (section 7):
-- Long input context followed by a relatively short question.
-- Input lengths: 4K, 32K, 64K and 100K tokens.
-- Output lengths: 200 to 500 tokens.
-- Both cold and cached-prefix scenarios.
-
-References:
-- Efficiency baseline: unmodified SGLang with standard settings.
-- Quality baseline: BF16 model.
-- Optimized stock runtime: existing optimizations without custom
-  implementation changes.
-- Final stack: existing optimizations plus original contributions.
+Convention: "16 GB" is read as 16 GiB (2^34 bytes). GPU memory is in
+GiB, bandwidth in decimal GB/s, disk sizes in decimal GB.
 
 
-3. THEORETICAL HARDWARE AND MEMORY ANALYSIS
-===========================================
-
-Establish the theoretical performance and memory limits before
-implementing custom optimizations.
-
-Memory analysis:
-- Model weight footprint at different numerical precisions.
-- KV cache memory consumption per token.
-- Impact of hybrid attention and recurrent states.
-- Runtime overhead and temporary allocations.
-- Maximum supported context length under the memory constraint.
-
-Performance analysis:
-- Theoretical memory bandwidth.
-- Theoretical computational throughput.
-- Bytes transferred per generated token.
-- Arithmetic intensity of relevant operations.
-- Theoretical decoding throughput.
-- Theoretical prefill latency.
-
-Compare measured performance against theoretical ceilings.
-Identify whether individual operations are memory-bound,
-compute-bound or limited by other overheads.
-
-
-4. MEMORY OPTIMIZATION
-=======================
-
-Support 100K tokens of context within the specified memory budget.
-
-Potential approaches include:
-- Weight quantization and mixed precision.
-- KV cache quantization (FP8, INT4, etc.).
-- Efficient KV cache layouts and memory allocation.
-- Paged KV cache.
-- KV cache compression and eviction.
-- CPU memory offloading.
-- Prefix caching and reuse.
-- Efficient management of recurrent attention states.
-
-Evaluate the trade-offs between memory consumption, computational
-overhead, decoding throughput and model quality.
-
-Account explicitly for quantization metadata, temporary buffers
-and additional memory transfers.
-
-
-5. PERFORMANCE OPTIMIZATION
+2. STATUS (20 DECEMBER 2026)
 ============================
 
-Investigate existing system-level optimizations, including:
+The project is complete. All measurements are done and README.md
+section 3 is filled. No new experiments are planned.
 
-- Weight and KV cache quantization.
-- Speculative decoding and multi-token prediction (MTP).
-- CUDA graphs.
-- Chunked prefill.
-- Prefix caching.
-- Memory layout optimization.
-- Kernel fusion.
+Final stack = Intel AutoRound INT4 checkpoint + FP8 E4M3 KV cache +
+five recurrent slots + 2,048-token prefill chunks + prefill CUDA graphs
+off + custom kernels K3, K5 and K7 (LCI_CUSTOM_KERNELS=1).
 
-Apply optimizations incrementally and measure their individual
-contributions.
+Headline results, 100K input, versus BF16:
+- Peak memory 12.65 GiB vs 24.70 GiB. Up to 261,000 input tokens fit.
+- Decode 191.1 vs 81.4 tokens/s.
+- Prefill is not faster (cold TTFT 11.07 s vs 10.31 s), so end-to-end
+  gains shrink with prompt length: about 2.3x at 4K, 1.4x at 32K
+  (measured), 1.2x at 100K (estimated from TTFT + decode).
+- Quality preserved: retrieval 20/20 at 32K and 100K; tool calls 91%
+  vs 89%.
 
-Do not assume that an optimization improves performance.
-Validate its impact experimentally.
+Main findings:
+1. Choosing an existing INT4 checkpoint solved most of the memory
+   problem (weights 17.62 -> 8.11 GiB).
+2. Configuration (FP8 KV, smaller pools) recovered the rest and sped up
+   decode.
+3. Custom kernels gained only a few percent: SGLang's Marlin and
+   FlashInfer paths are already well optimized on CUDA.
 
-The objective is not simply to combine existing runtime flags,
-but to understand the remaining performance bottlenecks and
-address them through original engineering work.
-
-
-6. CUSTOM GPU KERNEL DEVELOPMENT
-=================================
-
-Profile the inference pipeline and identify critical operations.
-
-Implement at least one custom CUDA or Triton kernel addressing
-a meaningful performance bottleneck.
-
-Potential candidates:
-- Decode attention operating directly on compressed KV caches.
-- Fused low-bit dequantization and GEMV.
-- Memory-efficient long-context attention.
-- Hybrid attention and recurrent state operations.
-- Prefill attention optimization.
-- Kernel fusion reducing intermediate memory transfers.
-
-Kernel selection should be motivated by profiling results,
-theoretical analysis and expected end-to-end impact.
-
-Evaluate custom kernels at two levels:
-- Isolated kernel benchmarks against existing implementations.
-- End-to-end inference benchmarks within SGLang.
-
-Distinguish improvements originating from existing runtime
-features from improvements originating from custom implementations.
+Known limitations: no 150 W power limit and no physical 16 GiB laptop
+were tested; the three kernels share one switch and were only measured
+together in the server; quality samples are small (20 retrieval items
+per length, 100 tool calls).
 
 
-7. EFFICIENCY BENCHMARKS
-========================
+3. WHERE THINGS ARE
+===================
 
-Use identical hardware, model, input requests and generation
-settings when comparing configurations.
-
-Report the following metrics:
-
-DECODE THROUGHPUT
-- Generated tokens per second.
-- Single stream, 500 generated tokens.
-- Median of five runs.
-- Context lengths: 4K, 32K, 64K and 100K.
-
-TIME TO FIRST TOKEN (TTFT)
-- Context lengths: 4K, 32K and 100K.
-- Cold requests and requests with cached prefixes.
-
-INTER-TOKEN LATENCY (ITL)
-- p50 and p95.
-- Context lengths: 4K and 100K.
-
-END-TO-END LATENCY
-- 32K input tokens and 300 output tokens.
-
-HARDWARE UTILIZATION
-- Measured decoding throughput as a percentage of the
-  theoretical memory-bandwidth ceiling.
-
-MEMORY CONSUMPTION
-- Peak memory consumption at 100K context.
-- Breakdown of weights, KV cache, recurrent states and overhead.
-- Maximum supported context length within 16 GB.
-- Host memory consumption if offloading is used.
-
-ENERGY EFFICIENCY
-- Tokens generated per joule, or decoding throughput under
-  the specified GPU power constraint.
-
-Report both the final comparison and intermediate optimization
-results through incremental ablation experiments.
-
-Report unsupported configurations and out-of-memory failures
-explicitly rather than omitting them.
+README.md                    Results, ceiling analysis, ablations,
+                             reproduction, versions, licenses.
+benchmarks/
+  serve.sh                   The launcher. Pins every checkpoint
+                             revision and caps the KV and recurrent pools.
+  perf.py                    Speed, memory and energy measurements.
+  mcb.py                     Quality suite (RULER2 retrieval, GSM8K).
+  tool_calling.py            Strict local BFCL v3 tool-call grader.
+  RESULTS.md                 Full checkpoint survey and memory tables.
+  test_*.py                  Offline tests; no GPU needed.
+runs/
+  benchmark.sh               Final three-way comparison plus capacity
+                             probes. This produced README section 3.
+  eval_model.sh, full_all.sh The older five-checkpoint survey.
+  profile_model.sh           Trace capture (uses profiling/profile.py).
+kernel_research/
+  kernel_research_readme.md  Stock baselines and how they are verified.
+  custom/README.md           The seven kernel candidates (K1-K7) and
+                             how K3, K5 and K7 plug into SGLang.
+  custom/results.md          Full isolated and end-to-end timings.
+  reference/                 Kernel identification, profiling results
+                             and the committed launch manifest.
+sglang/                      Vendored SGLang. Only four files differ
+                             from stock, all behind LCI_CUSTOM_KERNELS:
+                             srt/layers/lci_custom_kernels.py (new),
+                             quantization/marlin_utils.py (K3),
+                             logits_processor.py (K7),
+                             attention/flashinfer_backend.py (K5).
+setup_guide.txt              Install steps 1-3 are current. The rest
+                             describes a rented host (see section 5).
 
 
-8. MODEL QUALITY EVALUATION
-============================
+4. RULES OF THUMB
+=================
 
-MINIMAL CORRECTNESS BENCHMARK (MCB)
-
-Use sgl-eval to establish a Qwen3.5-9B BF16 reference on stock
-SGLang. Repeat the same tests after each optimization to check
-long-context retrieval and mathematical reasoning.
-
-Benchmark                         Input tokens    Samples
-RULER2 single needle (4K)                4,096         20
-RULER2 single needle (32K)              32,768         20
-RULER2 single needle (64K)              65,536         20
-RULER2 single needle (100K)            100,000         20
-GSM8K                              Native length      150
-Total                                                 230
-
-Target about 30 minutes for the combined run on a warm RTX 5090
-with the datasets prepared. Record the actual elapsed time for
-each row and the total. Verify the estimate on the first BF16 run.
-
-- Run only the mk_niah_basic subtask of ruler2. Set the target
-  length with --ruler2-seq-len and use --ruler2-dataset-size 20.
-  Use Qwen's tokenizer and leave room in the server context
-  window for the chat template and response.
-- Run gsm8k with --num-examples 150 using its native prompts.
-- Use one request at a time, one answer per example, greedy
-  decoding and enable_thinking=false. Allow natural stopping.
-- Reuse the same examples, prompts, generation settings and
-  grading procedures across configurations. Record the model,
-  tokenizer, SGLang and sgl-eval revisions.
-- Save individual predictions and expected answers. For each
-  row, report correct answers, total examples and accuracy (%).
-  Report failures and incomplete runs explicitly.
-- Compare each optimized result to BF16 in percentage points.
-  Interpret small changes cautiously. One missed retrieval
-  changes the score at that length by five percentage points.
+- Results come from separate campaigns: the checkpoint survey and
+  profiling, the kernel and memory experiments, and the final same-host
+  comparison. They ran with different power limits and drivers.
+  Compare timings only within one campaign. Headline numbers come from
+  the final comparison (README section 3).
+- Decode is bandwidth-bound; prefill is compute-bound. The INT4
+  checkpoints are W4A16 (they multiply in BF16), so they do not speed up
+  prefill. Use the active-weight ceiling formula in README section 3.
+  Ignore bandwidth_util_pct in perf.py output: it counts all resident
+  weights and can exceed 100%.
+- LCI_CUSTOM_KERNELS is all or nothing. Unset or 0 means stock SGLang.
+  Any input outside the measured shapes falls back to stock.
+- Never regenerate kernel_research/reference/expected_kernels.json from
+  an isolated run to silence a mismatch. It comes from the model traces.
+- Keep checkpoint revisions pinned; they live in benchmarks/serve.sh.
+- Report failures, OOMs and estimates as such. Do not describe desktop
+  results as laptop measurements.
+- One retrieval miss moves a score by five percentage points.
 
 
-9. PORTABILITY
-===============
+5. WHAT YOU CANNOT SEE, AND WHAT IS STALE
+=========================================
 
-Investigate how the proposed optimizations could generalize to
-non-NVIDIA consumer hardware:
+Git-ignored, so absent from a fresh clone:
+- .venv-eval/ and .venv-sglang/ (environments; see setup_guide.txt).
+- benchmarks/data/ (generated quality inputs; recreate with
+  "mcb.py prepare", checked against benchmarks/checksums.json).
+- benchmarks/results/, kernel_research/results/, profiling/traces/
+  (raw runs and traces; their numbers are summarized in README.md,
+  RESULTS.md and kernel_research/custom/results.md).
+- writeup/ (the 3-page write-up) and slides/ (the presentation).
 
-- Apple Silicon: Metal and MLX.
-- Intel and AMD integrated GPUs: Vulkan and OpenVINO.
-
-Discuss:
-- Unified versus discrete memory architectures.
-- Memory bandwidth and computational limitations.
-- Low-precision arithmetic support.
-- Portability of custom kernels and memory layouts.
-- Fundamental limitations of a 16 GB hardware budget.
-
-
-10. OPTIONAL EXTENSIONS
-========================
-
-- Context lengths beyond 100K, potentially reaching 256K.
-- Larger mixture-of-experts models using expert offloading.
-- Implementation of custom kernels on additional GPU backends.
-
-
-11. ENGINEERING PRINCIPLES
-===========================
-
-- Measure before optimizing.
-- Optimize based on identified bottlenecks.
-- Prioritize end-to-end improvements over isolated kernel gains.
-- Preserve model quality and numerical correctness.
-- Keep experiments reproducible.
-- Document hardware, software versions and configurations.
-- Use commercially compatible open-source dependencies.
-- Report failed experiments and practical limitations.
-- Prefer a small number of substantial, well-understood
-  optimizations over a large collection of superficial changes.
-
-
-12. FINAL BENCHMARK HANDOFF (20 DECEMBER 2026)
-==============================================
-
-The benchmark harness is implemented. Next, run it on the prepared GPU
-host, verify the measurements and fill the three columns of README.md
-section 3. Six CPU tests passed locally in comp_stat. The launch sequence
-and retrieval filter were checked with stand-ins. Real SGLang startup,
-tool parsing, inference and capacity remain unverified for this runner.
-This section supersedes earlier experiment plans and the historical
-"next experiment" in setup_guide.txt. Keep kernel_research/ and sglang/
-unchanged. Do not install Rust or compile SGLang. Reuse the prepared
-environments. The custom CUDA kernels normally compile at server startup.
-
-Run on the GPU host
--------------------
-From the repository root, follow README.md section 5. Check that GPU 0
-is idle and port 30000 is free. Verify the pinned BF16 and Intel AutoRound
-snapshots under HF_HOME, the existing .venv-sglang and .venv-eval, and
-the updated client requirements including jsonschema 4.25.1. If the MCB
-inputs are missing, run .venv-eval/bin/python benchmarks/mcb.py prepare
-with the same HF_HOME. The runner checks these inputs and downloads or
-verifies the pinned BFCL files before starting the first server.
-
-    bash runs/benchmark.sh
-
-This runs bf16, checkpoint and final sequentially, then two capacity
-probes. runs/full_all.sh is the older five-checkpoint survey. The new
-runner sets the flags below, including --tool-call-parser qwen3_coder
-on all three servers. It does not set the GPU power limit.
-
-Configurations
---------------
-Use benchmarks/serve.sh with the pinned revisions. Set the environment
-separately for each server so flags cannot leak between runs.
-
-                         Baseline       Checkpoint        Final stack
-Launcher key             bf16           intel-autoround   intel-autoround
-Weights                  BF16           INT4              INT4
-KV cache                 BF16           BF16              fp8_e4m3
-LCI_CUSTOM_KERNELS       0              0                 1 (K3, K5, K7)
-MAMBA_SLOTS              8              8                 5
-Prefill CUDA graphs      on             on                off
-Prefill chunk tokens     4096           4096              2048
-
-The final stack is configuration B PLUS the custom kernels. Pass
---disable-prefill-cuda-graph --chunked-prefill-size 2048
---kv-cache-dtype fp8_e4m3 to the final server. Keep decode graphs on.
-Verify effective settings in the logs. Neither B alone nor the earlier
-custom-kernel run with BF16 KV represents the final stack.
-
-Verify and report
------------------
-The runner prints its benchmarks/results/comparison-*/ directory. Keep a
-copy before releasing the host. Results are Git-ignored. Check server.log
-and server.json for each configuration, and report failures explicitly.
-
-1. tools/summary.json and tools/predictions.jsonl come from the strict
-   local BFCL v3 grader in benchmarks/tool_calling.py. Verify 100 items
-   (multiple_0 through multiple_99). Report accuracy, delta vs BF16 in
-   percentage points, invalid names and malformed arguments. Check parsed
-   calls in the predictions if missing-call rates are unexpectedly high.
-2. perf/*.json contains the section 7 performance results. Leave perf.py
-   unchanged. Calculate ceiling percentages afterwards using the active
-   text weights and KV formula in README.md section 3. The older JSON
-   bandwidth_util_pct counts inactive weights and can exceed 100%.
-3. retrieval/*/summary.json should show Complete with 20 needles each at
-   32K and 100K. The runner uses mcb.py run --retrieval-only. The other
-   lengths and GSM8K are outside the final comparison.
-4. Capacity probes test 120,000 input tokens for checkpoint and 261,000
-   for final, plus 500 outputs each. Record the longest successful input
-   at or below 16 GiB as a lower bound. Refine separately if needed, e.g.
-   bash runs/benchmark.sh capacity checkpoint 122000
-   BF16 weights alone exceed budget. The historical 261K run used B
-   without custom kernels and cannot supply the final result.
-5. Fill README.md section 3, the final row of section 4.4 and the comparison
-   in writeup/main.tex if present (Git-ignored). Use "-" for missing values
-   and label OOMs. Keep the hardware, versions and license list current.
-
-Use the same host and power limit for performance comparisons. Target the
-575 W RTX 5090 setup. Reuse measurements only when the setup matches. If
-the host changes, run all three together. Keep the 450 W checkpoint survey
-separate. Reuse existing kernel and memory ablations for the intermediate
-table. No new optimization sweeps or full quality runs per flag are planned.
-The requested 150 W laptop profile was explicitly skipped. Disclose this
-limitation and do not describe the desktop results as laptop measurements.
+Stale or historical material:
+- setup_guide.txt Part 1 (Supervisor service, SSH host, Codex sandbox)
+  and Part 2 (an early BF16 run with a 512-token GSM8K cap) describe a
+  rented machine and are superseded.
+- benchmarks/README.md: the Supervisor and convert_perf.py sections
+  refer to that machine and its local archive.
+- benchmarks/serve_bf16.sh is superseded by "serve.sh bf16".
+- kernel_research/kernel_human_notes.txt and the "original single-shape
+  results" table in custom/README.md are early numbers. The shipped K3
+  is v2 (CUDA GEMV), not v1. Use README.md section 4.3 for final speedups.
+- human_notes.txt holds working notes and slide feedback, not results.
