@@ -1,5 +1,8 @@
 PROJECT: EFFICIENT LONG-CONTEXT LLM INFERENCE
 
+For the remaining benchmark work, read section 12 first. It records
+the final scope agreed on 20 December 2026.
+
 Reporting convention for this implementation
 We interpret the brief's 16 GB hardware budget as 16 GiB (17,179,869,184
 bytes). GPU memory uses GiB, bandwidth uses decimal GB/s and disk sizes
@@ -283,3 +286,90 @@ Discuss:
 - Report failed experiments and practical limitations.
 - Prefer a small number of substantial, well-understood
   optimizations over a large collection of superficial changes.
+
+
+12. FINAL BENCHMARK HANDOFF (20 DECEMBER 2026)
+==============================================
+
+The benchmark harness is implemented. Next, run it on the prepared GPU
+host, verify the measurements and fill the three columns of README.md
+section 3. Six CPU tests passed locally in comp_stat. The launch sequence
+and retrieval filter were checked with stand-ins. Real SGLang startup,
+tool parsing, inference and capacity remain unverified for this runner.
+This section supersedes earlier experiment plans and the historical
+"next experiment" in setup_guide.txt. Keep kernel_research/ and sglang/
+unchanged. Do not install Rust or compile SGLang. Reuse the prepared
+environments. The custom CUDA kernels normally compile at server startup.
+
+Run on the GPU host
+-------------------
+From the repository root, follow README.md section 5. Check that GPU 0
+is idle and port 30000 is free. Verify the pinned BF16 and Intel AutoRound
+snapshots under HF_HOME, the existing .venv-sglang and .venv-eval, and
+the updated client requirements including jsonschema 4.25.1. If the MCB
+inputs are missing, run .venv-eval/bin/python benchmarks/mcb.py prepare
+with the same HF_HOME. The runner checks these inputs and downloads or
+verifies the pinned BFCL files before starting the first server.
+
+    bash runs/benchmark.sh
+
+This runs bf16, checkpoint and final sequentially, then two capacity
+probes. runs/full_all.sh is the older five-checkpoint survey. The new
+runner sets the flags below, including --tool-call-parser qwen3_coder
+on all three servers. It does not set the GPU power limit.
+
+Configurations
+--------------
+Use benchmarks/serve.sh with the pinned revisions. Set the environment
+separately for each server so flags cannot leak between runs.
+
+                         Baseline       Checkpoint        Final stack
+Launcher key             bf16           intel-autoround   intel-autoround
+Weights                  BF16           INT4              INT4
+KV cache                 BF16           BF16              fp8_e4m3
+LCI_CUSTOM_KERNELS       0              0                 1 (K3, K5, K7)
+MAMBA_SLOTS              8              8                 5
+Prefill CUDA graphs      on             on                off
+Prefill chunk tokens     4096           4096              2048
+
+The final stack is configuration B PLUS the custom kernels. Pass
+--disable-prefill-cuda-graph --chunked-prefill-size 2048
+--kv-cache-dtype fp8_e4m3 to the final server. Keep decode graphs on.
+Verify effective settings in the logs. Neither B alone nor the earlier
+custom-kernel run with BF16 KV represents the final stack.
+
+Verify and report
+-----------------
+The runner prints its benchmarks/results/comparison-*/ directory. Keep a
+copy before releasing the host. Results are Git-ignored. Check server.log
+and server.json for each configuration, and report failures explicitly.
+
+1. tools/summary.json and tools/predictions.jsonl come from the strict
+   local BFCL v3 grader in benchmarks/tool_calling.py. Verify 100 items
+   (multiple_0 through multiple_99). Report accuracy, delta vs BF16 in
+   percentage points, invalid names and malformed arguments. Check parsed
+   calls in the predictions if missing-call rates are unexpectedly high.
+2. perf/*.json contains the section 7 performance results. Leave perf.py
+   unchanged. Calculate ceiling percentages afterwards using the active
+   text weights and KV formula in README.md section 3. The older JSON
+   bandwidth_util_pct counts inactive weights and can exceed 100%.
+3. retrieval/*/summary.json should show Complete with 20 needles each at
+   32K and 100K. The runner uses mcb.py run --retrieval-only. The other
+   lengths and GSM8K are outside the final comparison.
+4. Capacity probes test 120,000 input tokens for checkpoint and 261,000
+   for final, plus 500 outputs each. Record the longest successful input
+   at or below 16 GiB as a lower bound. Refine separately if needed, e.g.
+   bash runs/benchmark.sh capacity checkpoint 122000
+   BF16 weights alone exceed budget. The historical 261K run used B
+   without custom kernels and cannot supply the final result.
+5. Fill README.md section 3, the final row of section 4.4 and the comparison
+   in writeup/main.tex if present (Git-ignored). Use "-" for missing values
+   and label OOMs. Keep the hardware, versions and license list current.
+
+Use the same host and power limit for performance comparisons. Target the
+575 W RTX 5090 setup. Reuse measurements only when the setup matches. If
+the host changes, run all three together. Keep the 450 W checkpoint survey
+separate. Reuse existing kernel and memory ablations for the intermediate
+table. No new optimization sweeps or full quality runs per flag are planned.
+The requested 150 W laptop profile was explicitly skipped. Disclose this
+limitation and do not describe the desktop results as laptop measurements.

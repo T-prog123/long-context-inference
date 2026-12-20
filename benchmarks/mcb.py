@@ -192,7 +192,7 @@ def report(summary, directory):
     print(text, directory)
 
 
-def run(tokenizer, hashes, base_url, model, results):
+def run(tokenizer, hashes, base_url, model, results, retrieval_only=False):
     server = server_info(base_url, model)
     directory = results / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     directory.mkdir(parents=True)
@@ -207,6 +207,8 @@ def run(tokenizer, hashes, base_url, model, results):
     start = time.monotonic()
     try:
         for label, path, count in datasets(tokenizer):
+            if retrieval_only and label not in ("32K", "100K"):
+                continue
             summary["rows"].append(
                 run_row(label, path, count, tokenizer, base_url, model, directory / label)
             )
@@ -225,13 +227,15 @@ def main():
     execute.add_argument("--base-url", default="http://127.0.0.1:30000/v1")
     execute.add_argument("--model", default=MODEL)
     execute.add_argument("--results", type=Path, default=ROOT / "results")
+    execute.add_argument("--retrieval-only", action="store_true",
+                         help="Run only the required 32K and 100K needle rows")
     args = parser.parse_args()
     tokenizer = tokenizer_path(offline=args.action != "prepare")
     if args.action == "prepare":
         prepare(tokenizer)
     hashes = verify(tokenizer)
     if args.action == "run":
-        run(tokenizer, hashes, args.base_url.rstrip("/"), args.model, args.results)
+        run(tokenizer, hashes, args.base_url.rstrip("/"), args.model, args.results, args.retrieval_only)
 
 
 if __name__ == "__main__":

@@ -447,3 +447,24 @@ next steps, on autoround:
  - experiment with an fp 8 kv cache (already implemented, no need for you to do it)
  - try custom kernel, for speed and perhaps for memory
  - try more extensive benchmarking 
+
+ We will benchmark, with tool-calling evaluation,
+
+ bf16 qwen, autoround, the fp 8kv/ teh final stack.
+ we will also re run bf16 at W575"
+
+
+ Write-up:
+
+ Section I (optional): explain the requirments and the context
+ Section II: theoretical analysis, prefill/decode at various 
+ lenght. Use rtx 5090 reference numbers?
+ Section III: Explain sglang + model selectino + checkpoint
+ selection (kernel benchmarks)
+ Section IV: The kerenl work (kernel benchmarks)
+ Section V: the launch flags of the sglang to furhter 
+ optimize (flag benchmakrs)
+ Section VI: ccl and further steps
+         
+
+

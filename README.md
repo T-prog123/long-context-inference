@@ -64,7 +64,17 @@ A dash means no comparable result is available. Performance rows use the **575 W
 | Invalid tool names | % of items | - | - | - |
 | Malformed arguments | % of items | - | - | - |
 
-One retrieval miss changes a score by five percentage points. The existing comparison shows zero observed change at 32K and 100K for stock INT4. Tool calling remains unevaluated. The longest successful run is a lower bound on capacity.
+One retrieval miss changes a score by five percentage points. The existing comparison shows zero observed change at 32K and 100K for stock INT4. Tool-calling measurements are pending. The longest successful run is a lower bound on capacity.
+
+### Tool-call scoring
+
+[The evaluator](benchmarks/tool_calling.py) uses the pinned [BFCL v3 multiple split](https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard/tree/61fc0608cfd831fcfbbaa676ebdfef0ed963eeda), IDs `multiple_0` through `multiple_99`. Each prompt offers several tools and expects one call. It replaces dots in names with underscores, converts Python types to JSON Schema and sends one greedy request with automatic tool choice, thinking disabled and a 512-token limit. No tool is executed.
+
+This is a local strict score on BFCL inputs. A correct answer requires exactly one complete call, the expected tool, schema-valid arguments and a listed value for every required answer field. The empty-string alternative permits omission. Strings and array order must match a supplied alternative. All rates use the same 100 items.
+
+- An invalid name is absent from the offered tools. Choosing an offered distractor is incorrect but has a valid name.
+- Malformed arguments include invalid JSON, a non-object or a violation of the selected tool's schema. A schema-valid wrong value only affects accuracy.
+- Missing, multiple and truncated calls fail accuracy and have separate counters. Error flags can overlap. Scoring uses the API's parsed calls. A failed HTTP request interrupts the run.
 
 ### Computing the ceiling
 
@@ -154,30 +164,45 @@ With B and a 262,144-slot pool, **261,000 input tokens plus 500 outputs** ran at
 
 ## 5. Reproducing the results
 
-**Current coverage.** The scripts reproduce the checkpoint survey, retrieval, GSM8K, performance and isolated kernel tests. A single command for the three configurations in section 3, including tool calling, is still pending. The commands below use the current directory layout.
+### Run the three-configuration comparison
+
+On a prepared Linux RTX 5090 host with port 30000 free, run from the repository root.
+
+```bash
+bash runs/benchmark.sh
+```
+
+The [runner](runs/benchmark.sh) starts one server at a time for BF16, stock AutoRound and the final stack. Each runs the 100 tool items, the standard performance suite and only the 32K and 100K retrieval rows. It enables SGLang's `qwen3_coder` tool parser and leaves the GPU power limit unchanged. Keep the hardware and power limit fixed throughout.
+
+Each run prints its directory under `benchmarks/results/comparison-*/`. For each configuration, read `tools/summary.json` (including accuracy change vs BF16), `perf/*.json` and `retrieval/*/summary.json`. Inspect `server.log`, `server.json` and `tools/predictions.jsonl` for details. Use the [active-weight formula](#computing-the-ceiling) for the ceiling row.
+
+After the three standard runs, two separate server launches probe 120,000 input tokens for stock INT4 and 261,000 for the final stack, each with 500 outputs. BF16 weights exceed 16 GiB. To refine the longest input within budget, repeat a probe with a different token count, e.g. `bash runs/benchmark.sh capacity checkpoint 122000`. Record the longest successful input with a peak at or below 16 GiB. The probes do not establish an exact maximum.
 
 ### Prepare the host and inputs
 
 Use Bash from the repository root on Linux with Python 3.12, `uv`, Rust, a C/C++ toolchain, CUDA with `nvcc`, a compatible driver and an idle RTX 5090. The custom CUDA build targets `sm_120f`. Follow [the installation guide, steps 1–3](setup_guide.txt) for prerequisites and the editable SGLang build. The [evaluation guide](benchmarks/README.md) explains the separate environments.
 
-The current wrappers assume a writable `/workspace/.hf_home`. Use the same path for preparation and serving. The five model snapshots total about 57 GB before environments, caches and traces.
+The comparison requires only the original BF16 and Intel AutoRound snapshots. Use the same writable cache for preparation and serving. On an existing host, reuse the two environments and cached models. Ensure the evaluation environment includes the updated [requirements](benchmarks/requirements.txt), including `jsonschema`.
 
 ```bash
 export HF_HOME=/workspace/.hf_home
 uv venv --python 3.12 .venv-eval
 uv pip install --python .venv-eval/bin/python -r benchmarks/requirements.txt
 .venv-eval/bin/hf download Qwen/Qwen3.5-9B --revision c202236235762e1c871ad0ccb60c8ee5ba337b9a
-./runs/download_quant_models.sh
+.venv-eval/bin/hf download Intel/Qwen3.5-9B-int4-AutoRound --revision 29688b8959bebb6d019ddd8f174a5b4bfd670456
 .venv-eval/bin/python benchmarks/mcb.py prepare
 .venv-eval/bin/python benchmarks/mcb.py check
+.venv-eval/bin/python benchmarks/tool_calling.py prepare
+.venv-eval/bin/python benchmarks/test_tool_calling.py
 ```
 
-### Run the existing benchmarks
+### Optional checkpoint survey and individual runs
 
-After building `.venv-sglang`, leave port 30000 free. The wrappers start and stop the server. They do not set GPU power limits. Record the active limit before comparing runs.
+The older wrappers assume `/workspace/.hf_home` and use the full retrieval and GSM8K suite. The five-checkpoint survey needs all five downloads (about 57 GB).
 
 ```bash
 # Five-checkpoint survey, including BF16. Check the final "Failed" line.
+./runs/download_quant_models.sh
 LCI_CUSTOM_KERNELS=0 ./runs/full_all.sh bf16
 ```
 
@@ -236,7 +261,7 @@ The [integration module](sglang/python/sglang/srt/layers/lci_custom_kernels.py) 
 
 - **Laptop validation.** No 150 W profile or physical 16 GiB laptop run was performed. The desktop measurements exclude OS and application pressure on shared memory. The 100K configuration B peak fits both 16 GiB and 16 decimal GB.
 - **Memory accounting.** Sampling excludes loading and can miss brief peaks. Runtime overhead includes allocations left over after subtracting logged components. The bandwidth calculation estimates traffic.
-- **Workload and quality.** Synthetic token IDs control request length. A single-needle test with 20 items per length gives limited evidence about multi-document reasoning or tool use. The tool-calling dataset, grading rules and results remain open.
+- **Workload and quality.** Synthetic token IDs control request length. A single-needle test with 20 items per length gives limited evidence about multi-document reasoning. The 100-item single-turn tool test uses local grading and is not an official BFCL leaderboard score.
 - **Attribution.** The three integrated changes share one switch. The server comparison measures their combined effect. Individual memory experiments used one request each. The combined final stack has yet to be evaluated.
 - **Portability.** Kernel shapes, launch geometry and cache behavior were tuned on an RTX 5090. Performance on integrated GPUs and Apple Silicon is unknown.
 
@@ -263,8 +288,10 @@ The links point to publisher model cards. Exact snapshot hashes are in [serve.sh
 | [Triton](https://github.com/triton-lang/triton) | MIT |
 | [sgl-eval and vendored NeMo-Skills evaluation code](https://github.com/sgl-project/sgl-eval/blob/main/README.md), [RULER](https://github.com/NVIDIA/RULER) | Apache-2.0 |
 | [GSM8K](https://github.com/openai/grade-school-math/blob/master/LICENSE), [Wonderwords](https://pypi.org/project/wonderwords/) | MIT |
+| [BFCL dataset](https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard) | Apache-2.0 |
+| [jsonschema](https://github.com/python-jsonschema/jsonschema) | MIT |
 | [Transformers](https://github.com/huggingface/transformers), [Tokenizers](https://github.com/huggingface/tokenizers), [Hugging Face Hub](https://github.com/huggingface/huggingface_hub) | Apache-2.0 |
 | [HTTPX](https://github.com/encode/httpx), [Jinja2](https://github.com/pallets/jinja), [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) | BSD-3-Clause |
 | [NVIDIA CUDA toolkit and libraries](https://docs.nvidia.com/cuda/eula/), driver and profiling tools | NVIDIA terms apply separately |
 
-The [client requirements](benchmarks/requirements.txt) and [SGLang build metadata](sglang/python/pyproject.toml) list package requirements. The full resolved dependency and license inventory for both environments, including build tools and the eventual tool-calling dataset, remains pending.
+The [client requirements](benchmarks/requirements.txt) and [SGLang build metadata](sglang/python/pyproject.toml) list package requirements. The full resolved dependency and license inventory for both environments, including build tools, remains pending.

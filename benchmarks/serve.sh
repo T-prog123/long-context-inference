@@ -22,7 +22,7 @@ export MAX_JOBS="${MAX_JOBS:-6}"
 exec sglang serve \
     --model-path "$snapshot" --revision "$rev" --served-model-name "$repo" \
     --host 127.0.0.1 --port "${PORT:-30000}" \
-    --context-length 102400 --max-running-requests 1 \
+    --context-length "${CONTEXT_LENGTH:-102400}" --max-running-requests 1 \
     --max-total-tokens "${KV_TOKENS:-102400}" --max-mamba-cache-size "${MAMBA_SLOTS:-8}" \
     --mem-fraction-static "${MEM_FRACTION:-0.80}" --reasoning-parser qwen3 \
     "${@:2}"
