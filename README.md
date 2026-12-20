@@ -12,13 +12,13 @@ Three experiments capture the main trade-offs at a 575 W power limit.
 - **Smaller runtime allocations and FP8 KV** reduced peak memory from 15.28 to 12.64 GiB at 100K with stock kernels. Decode reached 176.4 tokens/s, but cold TTFT rose to 12.12 s.
 - **Longer context** with the same memory settings and a larger KV pool reached 261,000 input tokens plus 500 output tokens at 15.14 GiB. Accuracy at this length is unknown.
 
-The kernel and memory changes were measured separately. The comparison below reserves a column for the combined stack.
+The [main comparison](#3-main-results) measures BF16, stock INT4 and the combined stack in a separate run on one host.
 
 ## 2. Experimental setup
 
 ### Hardware and software
 
-Both experiments used one NVIDIA GeForce RTX 5090 (SM120, 32 GiB, 1,792 GB/s theoretical bandwidth), batch size one and one active request. Compare timings **within each power limit**.
+All experiments used one NVIDIA GeForce RTX 5090 (SM120, 32 GiB, 1,792 GB/s theoretical bandwidth), batch size one and one active request. Compare timings within each experiment.
 
 | | Checkpoint selection and initial profiling | Kernel and memory experiments |
 |---|---|---|
@@ -44,27 +44,27 @@ The [server launcher](benchmarks/serve.sh) pins each checkpoint revision. The re
 
 **BF16** is the original model and accuracy reference. **Stock INT4** is Intel AutoRound with BF16 KV. The **final stack** combines AutoRound with the K3, K5 and K7 changes, five recurrent slots, 2,048-token prefill chunks, prefill graphs disabled and FP8 E4M3 KV.
 
-A dash means no comparable result is available. Performance rows use the **575 W** run only. The 450 W BF16 measurements appear in [checkpoint selection](#41-checkpoint-selection). Accuracy rows reuse matched test sets across runs.
+All three columns come from the same 20 December 2026 desktop run with the host power limit unchanged. The RTX 5090 ran driver 595.112.07, CUDA toolkit 13.2, Python 3.12.3, PyTorch 2.15.0+cu134, FlashInfer 0.7.7 and Triton 3.9.0. The server used SGLang source tree `b754633af41d`. The table in section 2 describes the earlier experiments.
 
 | Metric | Measurement order or units | BF16 | Stock INT4 | Final stack |
 |---|---|---:|---:|---:|
-| Decode | 4K / 32K / 64K / 100K, tokens/s | - | 215.8 / 190.5 / 168.9 / 151.6 | - |
-| Cold TTFT | 4K / 32K / 100K, s | - | 0.29 / 2.62 / 10.48 | - |
-| Cached TTFT | 4K / 32K / 100K, ms | - | 41 / 51 / 68 | - |
-| ITL at 4K | p50 / p95, ms | - | 4.63 / 4.73 | - |
-| ITL at 100K | p50 / p95, ms | - | 6.58 / 6.73 | - |
-| End-to-end | 32K in + 300 out, s | - | 4.19 | - |
-| Share of modeled decode ceiling | 4K / 32K / 64K / 100K | - | 69.1% / 71.0% / 73.0% / 75.1% | - |
-| Peak memory at 100K | Total GiB (weights + KV + runtime) | - | 15.28 (8.11 + 3.12 + 4.05) | - |
-| Longest input demonstrated within 16 GiB | Input tokens, plus 500 outputs | Weights alone exceed budget | 100,000 | - |
-| Decode efficiency | 4K / 100K, tokens/J | - | - | - |
-| Retrieval | 32K / 100K, correct | 20/20 at both | 20/20 at both | - |
-| Tool-call accuracy | At least 100 matched items | - | - | - |
-| Tool-call accuracy change | Percentage points vs BF16 | Reference | - | - |
-| Invalid tool names | % of items | - | - | - |
-| Malformed arguments | % of items | - | - | - |
+| Decode | 4K / 32K / 64K / 100K, tokens/s | 96.8 / 91.4 / 86.2 / 81.4 | 221.1 / 194.4 / 172.1 / 154.2 | 239.2 / 220.6 / 205.2 / 191.1 |
+| Cold TTFT | 4K / 32K / 100K, s | 0.29 / 2.61 / 10.31 | 0.29 / 2.58 / 10.24 | 0.29 / 2.75 / 11.07 |
+| Cached TTFT | 4K / 32K / 100K, ms | 41.5 / 59.7 / 98.1 | 40.5 / 61.7 / 99.8 | 72.1 / 79.2 / 124.2 |
+| ITL at 4K | p50 / p95, ms | 10.33 / 13.06 | 4.52 / 4.64 | 4.18 / 6.57 |
+| ITL at 100K | p50 / p95, ms | 12.28 / 12.66 | 6.48 / 6.74 | 5.23 / 5.42 |
+| End-to-end | 32K in + 300 out, s | 5.89 | 4.12 | 4.12 |
+| Share of modeled decode ceiling | 4K / 32K / 64K / 100K | 86.5% / 86.4% / 86.6% / 87.0% | 70.8% / 72.4% / 74.4% / 76.4% | 75.7% / 75.6% / 76.4% / 77.2% |
+| Peak memory at 100K | Total GiB (weights + KV + recurrent + other runtime) | 24.70 (17.62 + 3.12 + 0.43 + 3.53) | 15.32 (8.11 + 3.12 + 0.43 + 3.66) | 12.65 (8.11 + 1.56 + 0.29 + 2.69) |
+| Longest input demonstrated within 16 GiB | Input tokens, plus 500 outputs | Weights alone exceed budget | 120,000 | 261,000 |
+| Decode efficiency | 4K / 100K, tokens/J | 0.248 / 0.208 | 0.545 / 0.368 | 0.582 / 0.452 |
+| Retrieval | 32K / 100K, correct | 20/20 at both | 20/20 at both | 20/20 at both |
+| Tool-call accuracy | 100 matched items | 89% | 91% | 91% |
+| Tool-call accuracy change | Percentage points vs BF16 | Reference | +2 | +2 |
+| Invalid tool names | % of items | 0% | 0% | 0% |
+| Malformed arguments | % of items | 1% | 0% | 0% |
 
-One retrieval miss changes a score by five percentage points. The existing comparison shows zero observed change at 32K and 100K for stock INT4. Tool-calling measurements are pending. The longest successful run is a lower bound on capacity.
+One retrieval miss changes a score by five percentage points. The capacity probes ran once each. Stock INT4 peaked at 15.88 GiB for 120,000 inputs and the final stack at 15.14 GiB for 261,000 inputs. These lengths are lower bounds on capacity. Retrieval testing stopped at 100K.
 
 ### Tool-call scoring
 
@@ -139,7 +139,7 @@ K3 weights each shape by calls per generated token. Other rows use geometric mea
 
 ### 4.4 Runtime and KV cache ablations
 
-Each row starts from stock AutoRound at **575 W** and applies only the changes named. The single-run tests isolate memory savings. Their timings are indicative. The five-run rows report medians for speed and latency. These are independent comparisons, so the gains cannot be added.
+The rows through B use the earlier **575 W** AutoRound experiment. The final row comes from the separate run in section 3 and should be compared with the stock INT4 column there. The single-run tests isolate memory savings. Their timings are indicative. The five-run rows report medians for speed and latency. These are independent comparisons, so the gains cannot be added.
 
 | Change from stock at 100K | Runs | Peak GiB | Decode tokens/s | Cold TTFT (s) |
 |---|---:|---:|---:|---:|
@@ -152,7 +152,7 @@ Each row starts from stock AutoRound at **575 W** and applies only the changes n
 | FP8 KV alone | 1 | 13.72 | 176.3 | 11.41 |
 | A · five slots, no prefill graphs, 2,048-token chunks | 5 | 14.21 | 151.6 | 10.90 |
 | B · A plus FP8 KV | 5 | 12.64 | 176.4 | 12.12 |
-| Final · B plus K3, K5 and K7 | - | - | - | - |
+| Final · B plus K3, K5 and K7 (section 3) | 5 | 12.65 | 191.1 | 11.07 |
 
 With INT4 weights fixed, B reduced the 102,400-slot cache from 3.125 to 1.5625 GiB. The [memory breakdown](benchmarks/RESULTS.md#memory-ablation-intel-autoround-launch-settings) shows why savings overlap. Smaller chunks and disabling prefill graphs both affect graph memory. Three recurrent slots prevented startup.
 
@@ -215,7 +215,7 @@ LCI_CUSTOM_KERNELS=1 ./runs/eval_model.sh intel-autoround full  # BF16 KV
 ./runs/profile_model.sh intel-autoround
 ```
 
-To reproduce **configuration B** with stock kernels, start the server in one terminal. The proposed final configuration uses the same invocation with `LCI_CUSTOM_KERNELS=1`. Its measurements are pending.
+To reproduce **configuration B** with stock kernels, start the server in one terminal. The final configuration uses the same invocation with `LCI_CUSTOM_KERNELS=1`.
 
 ```bash
 export HF_HOME=/workspace/.hf_home
@@ -262,7 +262,7 @@ The [integration module](sglang/python/sglang/srt/layers/lci_custom_kernels.py) 
 - **Laptop validation.** No 150 W profile or physical 16 GiB laptop run was performed. The desktop measurements exclude OS and application pressure on shared memory. The 100K configuration B peak fits both 16 GiB and 16 decimal GB.
 - **Memory accounting.** Sampling excludes loading and can miss brief peaks. Runtime overhead includes allocations left over after subtracting logged components. The bandwidth calculation estimates traffic.
 - **Workload and quality.** Synthetic token IDs control request length. A single-needle test with 20 items per length gives limited evidence about multi-document reasoning. The 100-item single-turn tool test uses local grading and is not an official BFCL leaderboard score.
-- **Attribution.** The three integrated changes share one switch. The server comparison measures their combined effect. Individual memory experiments used one request each. The combined final stack has yet to be evaluated.
+- **Attribution.** The three integrated changes share one switch. The server comparison measures their combined effect. Individual memory experiments used one request each.
 - **Portability.** Kernel shapes, launch geometry and cache behavior were tuned on an RTX 5090. Performance on integrated GPUs and Apple Silicon is unknown.
 
 ## 8. Dependencies and licenses
@@ -294,4 +294,4 @@ The links point to publisher model cards. Exact snapshot hashes are in [serve.sh
 | [HTTPX](https://github.com/encode/httpx), [Jinja2](https://github.com/pallets/jinja), [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) | BSD-3-Clause |
 | [NVIDIA CUDA toolkit and libraries](https://docs.nvidia.com/cuda/eula/), driver and profiling tools | NVIDIA terms apply separately |
 
-The [client requirements](benchmarks/requirements.txt) and [SGLang build metadata](sglang/python/pyproject.toml) list package requirements. The full resolved dependency and license inventory for both environments, including build tools, remains pending.
+The [client requirements](benchmarks/requirements.txt) and [SGLang build metadata](sglang/python/pyproject.toml) list package requirements. The run archive includes package versions and available license metadata for both Python environments in `setup/*-packages.tsv`.
